@@ -1,4 +1,4 @@
-import { activeRow, enterPack, shelfInput as price, setPrice } from './labels'
+import { activeRow, enterPack, shelfInput as price, setPrice, starSelected } from './labels'
 import { expect, test, type Page } from '@playwright/test'
 import { expectEmptyFooter, expectSoloFooter, openSearch } from './navigation'
 import { readFile } from 'node:fs/promises'
@@ -10,7 +10,7 @@ const rows = (page: Page) => page.locator('.ranked')
 const row = (page: Page, name: string) => rows(page).filter({ hasText: name })
 async function savePack(page: Page, name = 'ja! Skyr Natur', amount = '1.29', preferred = false) {
   await enterPack(page, name, amount, 'Save product')
-  if (preferred) await click(page, 'Make preferred')
+  if (preferred) await starSelected(page)
 }
 
 type Backup = Data & { format: string; schemaVersion: number; exportedAt: string }
@@ -62,13 +62,12 @@ test('offline barcode entry, private drafts, invalid restore, reset and recovery
   await input(page, 'Energy (kcal)').fill('372')
   await price(page).fill('18,75')
   await input(page, 'Name').fill('Vanille – Großpackung')
-  await expect(page.getByRole('button', { name: 'Make preferred' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /^(Star|Save & star|Unstar)$/ })).toHaveCount(0)
   await click(page, 'Save product')
   await expect(activeRow(page).locator('.cost')).toHaveText('€0.59')
   await enterPack(page)
   await row(page, 'Vanille – Großpackung').click()
-  await click(page, 'Make preferred')
-  await expect(page.getByRole('button', { name: 'Unset preferred', exact: true })).toBeVisible()
+  await starSelected(page)
 
   await page.reload()
   await openSearch(page)
@@ -144,7 +143,7 @@ test('personal collections and preferences stay in their own browser profiles', 
   }
   await page.reload()
   await expect(rows(page)).toHaveCount(2)
-  await expect(page.getByRole('button', { name: 'Unset preferred', exact: true })).toBeVisible()
+  await expect(activeRow(page).locator('.star')).toBeVisible()
 })
 
 test('a single saved product can cancel and update without ever comparing with itself', async ({ page }) => {
@@ -176,8 +175,7 @@ test('editing a label, moving a favorite and deleting it never promote another i
   await savePack(page)
   await savePack(page, 'Arla Skyr Natur', '1.99')
   await row(page, 'ja! Skyr Natur').click()
-  await click(page, 'Make preferred')
-  await expect(page.getByRole('button', { name: 'Unset preferred', exact: true })).toBeVisible()
+  await starSelected(page)
   const before = await exportBackup(page)
   await click(page, 'Edit label')
   await expect(price(page)).toHaveValue('1.29')
@@ -194,10 +192,12 @@ test('editing a label, moving a favorite and deleting it never promote another i
     priceCents: 129,
     priceConfirmedAt: before.products[0].priceConfirmedAt,
   })
-  await click(page, 'Make preferred')
-  await click(page, 'Unset preferred')
-  await click(page, 'Make preferred')
-  await expect(page.getByRole('button', { name: 'Unset preferred', exact: true })).toBeVisible()
+  await activeRow(page).click()
+  await click(page, 'Star')
+  await click(page, 'Unstar')
+  await click(page, 'Star')
+  await expect(page.getByRole('button', { name: 'Unstar', exact: true })).toBeVisible()
+  await click(page, 'Close')
   await click(page, 'Edit label')
   page.once('dialog', (d) => d.dismiss())
   await click(page, 'Delete product')
@@ -282,7 +282,7 @@ test('category and All change rank scope without changing the saved pack', async
   await savePack(page, 'Speisequark', '1.19')
   await savePack(page, 'Hähnchen-Brustfilet', '6.79')
   await row(page, 'ja! Skyr Natur').click()
-  await click(page, 'Make preferred')
+  await starSelected(page)
   await row(page, 'Arla Skyr Natur').click()
   await setPrice(page, '1.10', 'Save changes')
   const selected = activeRow(page)
@@ -306,8 +306,7 @@ test('category and All change rank scope without changing the saved pack', async
   await expect(selected.locator('.kcal')).toHaveText('286 kcal')
   await expect(selected.locator('.portion')).toContainText('455 g')
   await expect(row(page, 'ja! Skyr Natur').locator('.pack')).toHaveText('Pay up to €1.06')
-  await click(page, 'Make preferred')
-  await expect(page.getByRole('button', { name: 'Unset preferred', exact: true })).toBeVisible()
+  await starSelected(page)
   const backup = await exportBackup(page)
   expect(backup.settings.targetGrams).toBe(50)
   const arla = backup.products.find((p) => p.name === 'Arla Skyr Natur')!

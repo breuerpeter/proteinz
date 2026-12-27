@@ -10,7 +10,11 @@ The selected product is the common reference. A tap on another row chooses that 
 
 Selection and ranking answer different questions. Mark the selected row with a tint and an inset line, leave its rank intact and give it an accessible current state. Keep its absolute values where they were. Omit self-comparisons. Selecting a product without a price still allows calorie comparisons. An absent value never implies equality.
 
-**Check.** Switch from the cheapest pack to the dearest one and back. The two rows never trade places. Savings reverse sign. A favorite remains a favorite. Selecting the highlighted row opens its full label and comparison details.
+**Add** applies to the whole list, so give it the only footer button. A price correction belongs to one pack. The reference never needs a **Pay up to** amount for itself. Use that space for **Edit** directly below the shelf price. This keeps editing visible without making the rows taller. Tapping the highlighted name opens nutrition and comparison details.
+
+A shopper may want to correct another pack while keeping the same reference. [Swiping that row](SPEC.md#row-actions) exposes its actions in place. A thumb can drift sideways during a scroll, so require a separate tap to act. Keep every action reachable by tap and keyboard for people who never discover the gesture.
+
+**Check.** Switch from the cheapest pack to the dearest one and back. The two rows never trade places. Savings reverse sign. Star the other pack and edit its price. The original reference stays selected even if the new price changes the ranking.
 
 ## 2. Group numbers by what changes them
 
@@ -26,7 +30,7 @@ A shelf price belongs to a physical pack. A protein target applies to the whole 
 
 ## 3. Give product acquisition one entrance
 
-Use two levels, home and one task sheet. Keep related fields, help and choices inline. Use native confirmation for destructive choices. Keep **Add** and **Edit** within thumb reach, and Settings at the top right.
+Use two levels, home and one task sheet. Keep related fields, help and choices inline. Keep **Add** within thumb reach and Settings at the top right.
 
 - **Add** starts the camera in one tap because the pack is often already in hand. Type a barcode there or switch to **Search** or **Manual** without leaving Add. Stop capture on switch, match, dismissal or backgrounding. Never start the camera at launch. A failed camera should cost one detour per trip. Return to the last successful Manual or Search method while keeping Scan available for a deliberate retry. Cancelled or incomplete attempts reveal no preference.
 - Search saved and current-trip labels locally. Submit a query to search online. Exclude fictional labels. When there is nothing local to search, “No local matches” can look like a failed online search. Omit that message.
@@ -50,7 +54,7 @@ Preserve exact ordering and count products at least one increment cheaper to ran
 
 People remember the location of a product. Moving it to the top after a tap breaks the link between gesture and result. Keep the list in exact metric order, using stable identity to break exact ties. Change rank numbers in place as the one-increment tolerance changes. Reserve the same row tracks for empty prices, absent calories and the selected pack. Right-align tabular figures and let badges grow away from their values.
 
-Keep the target, scope controls, list viewport and bottom actions fixed within a screen size. Only an explicit change such as filtering, sorting, adding or editing a label can change the set or ordering. A selected item already visible in a long list stays where the shopper tapped. Keep the same touch geometry through changes in price availability and connectivity. Preserve at least 44 CSS px for touch targets.
+Keep the target, scope controls, list viewport and footer fixed within a screen size. Only an explicit change such as filtering, sorting, adding or editing a label can change the set or ordering. A selected item already visible in a long list stays where the shopper tapped. Keep the same touch geometry through changes in price availability and connectivity. Preserve at least 44 CSS px for touch targets.
 
 **Check.** Compare row coordinates by ID before and after each selection and target change. Try 1, 25 and 100 g, missing rates, both themes, narrow screens and a partially scrolled list. The [verification guide](OPERATIONS.md#vernier-ui-checks) covers these cases.
 

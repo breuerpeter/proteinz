@@ -1,4 +1,4 @@
-import { activeRow, enterPack, shelfInput as price, setPrice } from './labels'
+import { activeRow, enterPack, shelfInput as price, setPrice, starSelected } from './labels'
 import { test, expect, type Page } from '@playwright/test'
 import { expectEmptyFooter, expectSoloFooter, expectUncovered } from './navigation'
 
@@ -36,13 +36,12 @@ test('one edit saves name and price, updates comparisons and leaves favorites in
   await expect(current.locator('.shelf')).toHaveText('€0.78')
   await expect(current.locator('.name')).toHaveText('My skyr')
   await expect(other.locator('.delta')).toHaveText('+€0.19')
-  await action(page, 'Make preferred').click()
-  await expect(action(page, 'Unset preferred')).toBeVisible()
+  await starSelected(page)
   expect(prompts).toEqual([])
   await page.reload()
   await expect(current.locator('.shelf')).toHaveText('€0.78')
   await expect(current.locator('.name')).toHaveText('My skyr')
-  await expect(action(page, 'Unset preferred')).toBeVisible()
+  await expect(current.locator('.star')).toBeVisible()
 })
 
 test('one click after typing a whole price saves or cancels even while formatting on blur', async ({

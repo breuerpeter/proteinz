@@ -11,9 +11,10 @@ export async function expectEmptyFooter(page: Page) {
 
 export async function expectSoloFooter(page: Page) {
   const actions = page.getByRole('navigation').getByRole('button')
-  await expect(actions).toHaveText(['Edit', 'Add'])
-  await expect(actions.first()).toHaveAccessibleName('Edit label')
-  await expect(actions.last()).toHaveAccessibleName('Add product')
+  await expect(actions).toHaveText(['Add'])
+  await expect(actions).toHaveAccessibleName('Add product')
+  await expect(page.locator('.ranked')).toHaveCount(1)
+  await expect(page.locator('.rank-list').getByRole('button', { name: 'Edit label' })).toBeVisible()
 }
 
 // A reload within 24 hours continues the same shopping trip.

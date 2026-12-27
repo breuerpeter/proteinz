@@ -1,4 +1,4 @@
-import { enterPack, activeRow, shelfInput, setPrice } from './labels'
+import { enterPack, activeRow, shelfInput, setPrice, starSelected } from './labels'
 import { expect, test, type Page } from '@playwright/test'
 import { discard, expectEmptyFooter, openSearch, startNextTrip } from './navigation'
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
@@ -6,8 +6,7 @@ const row = (page: Page, name: string) => page.locator('.ranked').filter({ hasTe
 async function seed(page: Page) {
   await enterPack(page, 'Arla Der Cremige', '1.99', 'Save product')
   await enterPack(page, 'ja! Skyr Natur', '1.29', 'Save product')
-  await button(page, 'Make preferred').click()
-  await expect(button(page, 'Unset preferred')).toBeVisible()
+  await starSelected(page)
   await enterPack(page, 'Speisequark', '1.19', 'Save product')
 }
 test.beforeEach(async ({ page }) => {
@@ -116,8 +115,7 @@ test('a trip price updates cost, ranks, limits and both differences without writ
 test('using a saved favorite as the reference keeps the other pack on this trip', async ({ page }) => {
   await enterPack(page, 'Speisequark')
   await enterPack(page, 'ja! Skyr Natur', '1.29', 'Save product')
-  await button(page, 'Make preferred').click()
-  await expect(button(page, 'Unset preferred')).toBeVisible()
+  await starSelected(page)
   await startNextTrip(page)
   await enterPack(page, 'Arla Skyr Natur', '1.10')
   const ja = row(page, 'ja! Skyr Natur'),

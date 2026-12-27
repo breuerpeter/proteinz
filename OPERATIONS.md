@@ -22,7 +22,7 @@ Use the [product decisions](DECISIONS.md) to review trade-offs and the [specific
 
 - The dial stays beneath one task sheet. Add defaults to Scan. If the camera is unavailable, the next Add reuses the successful Search or [Manual](SPEC.md#manual-entry) path this trip. Keep all three paths available. Full label continues inside Add. [The example](src/draft.ts) supplies one interactive fictional comparison only on an empty profile.
 - [This trip](src/trip.ts) keeps complete temporary labels and a camera fallback in localStorage. A future launch after 24 hours of inactivity expires it. Only saved items enter the IndexedDB collection and backups. The last selected product ID is a separate local preference.
-- [The ranked list](src/Results.tsx) combines saved and trip items, or shows the two examples. It supplies navigation, scope, local search and comparison. Tapping the active product opens nutrition and comparison details.
+- [The ranked list](src/Results.tsx) combines saved and trip items, or shows the two examples. It supplies navigation, scope, local search and comparison. [Row actions](SPEC.md#row-actions) can target a different ID from the selected reference.
 - A [ruler drag](src/ProteinRuler.tsx) updates the displayed target for all rows. Releasing commits one choice. Key repeats can outpace IndexedDB, so apply the last pending choice to the latest revision. A failed write restores the committed setting.
 - [Edit](src/ProductEditor.tsx) handles both label and price. Only a new or changed price or currency sets its date. Preserve the exact original for a label-only edit.
 - `src/math.ts` uses exact decimal ratios and BigInt cross-products. For target T and pack protein A, cost is price × T / A. Use the same printed unit for energy and protein. Multiply pack, serving or 100 g values by the corresponding count. Omit comparisons requiring unknown inputs. A difference smaller than one display-currency increment for T is a cost tie. Count each product at least one increment cheaper when ranking. Use the separate [break-even calculation](SPEC.md#break-even-pack-price) for the read-only pack guidance. It depends only on protein per pack and the converted reference price.
@@ -91,13 +91,24 @@ Save the first three, select p01 and star it. Add p02 and choose **Use label** f
 
 ## Vernier UI checks
 
-1. Build, run `npm run e2e -- e2e/vernier.spec.ts e2e/vernier-results.spec.ts e2e/visual.spec.ts` and inspect the screenshots. Check 320, 390, 430, 768 and 1440 CSS px, light and dark. Confirm a fixed pointer, unobscured Settings gear and legible selected state. Use [the worked example](SPEC.md#comparing-with-a-saved-collection) as the numeric reference.
+1. Build, run `npm run e2e -- e2e/vernier.spec.ts e2e/vernier-results.spec.ts e2e/row-actions.spec.ts e2e/visual.spec.ts` and inspect the screenshots. Check 320, 390, 430, 768 and 1440 CSS px, light and dark. Confirm a fixed pointer, unobscured Settings gear and legible selected state. Use [the worked example](SPEC.md#comparing-with-a-saved-collection) as the numeric reference.
 2. With the four products visible, tap a graduation and drag ten ticks each way. Use Home, End, arrows and Page keys. Cancel a drag. Expect 1–100 g in whole steps, no shelf price or limit change and no persisted change on cancellation. Reload after a successful change. The target must survive.
    At 320 px offline, set 22 g. The digits should reach the top of the **p** and the accessibility tree should show one heading named “22 g protein”. Switch between 1 and 100 g. The **g** and wordmark should stay in place, clear of both corner buttons.
 3. Switch references repeatedly. Check sign reversals, calorie and cost directions independently, rank order, fixed button and row boxes, numeric right edges, stable empty slots and no keyboard. Scroll a long list, tap a partly visible row and verify the same scroll offset. Filter to Skyr, switch sort and search locally. Selecting a result must leave the search in place.
 4. Save p02 at €1.19, then select p01. At 25 g expect Same and a €1.20 limit on p02. At 50 g expect a saving and the same €1.20 limit. Check missing energy and unpriced rows, large conversions, long names and equal products. No extra row should appear for Balanced.
-5. On touch, select a saved pack and open Edit. The keyboard stays closed until an input is tapped. Replace its price, close, reopen and verify the original. Repeat and save. Check the first tap selects the amount and subsequent taps can place the caret. On a copied size, verify blank barcode and price and a focused weight field.
+5. On touch, tap the highlighted shelf price. Close the editor and reopen it with **Edit** underneath. The keyboard stays closed until an input is tapped. Replace the price, close, reopen and verify the original. Repeat and save. Check the first tap selects the amount and subsequent taps can place the caret. On a copied size, verify blank barcode and price and a focused weight field.
 6. In Settings adjust Balanced weights and close immediately. Verify the last valid mix persists, all zero is rejected and Reset restores the defaults. In Edit create a new category and cancel. Check no category was stored.
+
+### Row actions
+
+Use the [fixture](#saved-collection-fixture) with p02 on this trip and p01 selected. Expect only **Add** in the footer.
+
+1. Swipe p02 right. **Save & star** appears. Tap away, then repeat with Escape and vertical scrolling. Each dismissal leaves p02 temporary and p01 selected and starred. Verify a diagonal scroll, a canceled swipe and a ruler drag cause no product action.
+2. Swipe p02 left. Open **Edit**, change its price and choose **Use label**. Only p02 changes. Repeat with **Remove** and cancel at the prompt naming p02. Reveal **Delete** for a saved product and cancel. Both products remain.
+3. Swipe p02 right and tap **Save & star**. Reopen offline. Expect p01 still selected, p02 saved exactly once and only p02 starred in Skyr. Use the keyboard to select p02, open its nutrition details and **Unstar** it. The saved pack remains. Verify editor deletion is reachable without swiping.
+4. Compare a temporary pack without a price. Select it and check **Enter price** opens Edit. No favorite action should appear until it has a price. Confirm the examples have no swipe actions.
+5. Flick a row right and immediately tap its action. Expect exactly one change. Repeat with a drag back across the button. Expect dismissal without a change. Check that the list still scrolls vertically.
+6. Open a saved pack’s nutrition details and delete that pack in a second tab. Try to star it in the first tab. Expect the sheet to close and **Review changes** to be visible. A storage failure while the pack still exists should show the error inside the sheet and allow a retry.
 
 ## Manual release checks
 

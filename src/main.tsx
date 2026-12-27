@@ -16,6 +16,7 @@ import {
 import { lookupOff } from './lookup'
 import { useOffline } from './offline'
 import { ExchangeContext, useRates } from './exchange'
+import { deleteProduct } from './ui'
 import Settings from './Settings'
 import Offer, { type AddMode } from './Offer'
 import './style.css'
@@ -217,15 +218,21 @@ function App() {
       return
     }
     const id = trip.record(d, available.products, adding ?? d.fromScan)
-    if (id) remember(id, true)
+    if (id && !available.products.some((row) => row.id === id)) remember(id, true)
     cancelEdit()
   }
-  function finish() {
-    if (!draft.base && !draft.example) {
-      trip.remove(draft.p.id)
-      if (selected === draft.p.id) remember(lastSelection([]))
-    }
-    cancelEdit()
+  function removeTrip(id: string) {
+    trip.remove(id)
+    if (selected === id) remember(lastSelection([]))
+  }
+  function rowDraft(p: Product) {
+    const item = trips.find((row) => row.p.id === p.id)
+    return item ? resume(item) : start(p)
+  }
+  function removeRow(p: Product) {
+    if (trips.some((row) => row.p.id === p.id)) {
+      if (confirm('Remove ' + p.name + ' from this trip?')) removeTrip(p.id)
+    } else void deleteProduct(data, p, write)
   }
   function reset() {
     setTarget(undefined)
@@ -323,9 +330,9 @@ function App() {
     setAdding('manual')
     void lookup(d, true)
   }
-  async function submit(action: Action) {
-    if (draft.example || stale || writing.current) return
-    const p = { ...draft.p, name: draft.p.name.trim() }
+  async function submit(action: Action, entry = draft) {
+    if (entry.example || stale || writing.current) return
+    const p = { ...entry.p, name: entry.p.name.trim() }
     if (
       action === 'prefer' &&
       p.kcal > 0 &&
@@ -335,14 +342,19 @@ function App() {
       )
     )
       return
-    const next = save(data, p, action, draft.custom?.category)
+    const next = save(data, p, action, entry.custom?.category)
     if (!(await write(next))) return
-    trip.record(draft, available.products, adding ?? draft.fromScan, true)
+    trip.record(entry, available.products, adding ?? entry.fromScan, true)
     setFeedback({ prefer: 'Preferred product saved', label: 'Changes saved', new: 'Product saved' }[action])
-    remember(p.id)
-    cancelEdit()
+    // Only acquisition selects a different product. A swipe can target another row.
+    if (home.p.id === p.id || !available.products.some((row) => row.id === p.id)) remember(p.id)
+    else if (selected !== home.p.id) remember(home.p.id, !home.base)
+    if (action !== 'prefer') cancelEdit()
   }
   function toggle(p: Product) {
+    if (!p.priceCents || data.settings.currencyPending || available.products.length < 2) return
+    const entry = rowDraft(p)
+    if (!entry.base) return void submit('prefer', entry)
     const preferred = { ...data.preferred }
     if (preferred[p.category] === p.id) delete preferred[p.category]
     else preferred[p.category] = p.id
@@ -445,11 +457,18 @@ function App() {
           write={write}
           set={change}
           busy={stale || conflict}
-          finish={finish}
+          finish={() => {
+            removeTrip(draft.p.id)
+            cancelEdit()
+          }}
           settings={openSettings}
           code={useCode}
           submit={submit}
-          make={toggle}
+          actions={{
+            edit: (row) => change({ ...rowDraft(row), editing: true }),
+            star: toggle,
+            remove: removeRow,
+          }}
           lookup={() => lookup(draft)}
           loading={loading}
           online={online}

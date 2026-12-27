@@ -1,4 +1,4 @@
-import { enterPack, activeRow, shelfInput, setPrice } from './labels'
+import { enterPack, activeRow, shelfInput, setPrice, starSelected } from './labels'
 import { test, expect, type Page } from '@playwright/test'
 import { addProduct, expectEmptyFooter, expectSoloFooter, openSearch } from './navigation'
 import { createHash } from 'node:crypto'
@@ -39,7 +39,7 @@ async function typeCode(page: Page, expected: 'quick label' | 'local' = 'local')
   if (expected === 'local') await expect(page.getByRole('dialog')).toHaveCount(0)
 }
 
-async function saveLabel(page: Page, action: 'Save product' | 'Make preferred' = 'Save product') {
+async function saveLabel(page: Page) {
   if (await page.evaluate(() => navigator.onLine)) {
     await page.route('**/api/off/product', (route) => route.fulfill({ status: 404, json: {} }))
   }
@@ -57,10 +57,6 @@ async function saveLabel(page: Page, action: 'Save product' | 'Make preferred' =
   await button(page, 'Save product').click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(activeRow(page).locator('.shelf')).toHaveText('€1.29')
-  if (action === 'Make preferred') {
-    await button(page, action).click()
-    await expect(button(page, 'Unset preferred')).toBeVisible()
-  }
 }
 
 test('a label saved after an offline cold start matches locally on the next launch', async ({
@@ -91,10 +87,9 @@ test('a label saved after an offline cold start matches locally on the next laun
   await expect(second.locator('.ranked')).toHaveCount(2)
   await second.locator('.ranked').filter({ hasText: product }).click()
   await expect(activeRow(second).locator('.shelf')).toHaveText('€1.29')
-  await button(second, 'Make preferred').click()
-  await expect(button(second, 'Unset preferred')).toBeVisible()
+  await starSelected(second)
   await second.reload()
-  await expect(button(second, 'Unset preferred')).toBeVisible()
+  await expect(activeRow(second).locator('.star')).toBeVisible()
 })
 
 test('an active worker alone cannot promise offline readiness when storage is blocked', async ({ page }) => {
@@ -289,7 +284,8 @@ test('a failed update leaves the app usable and a valid one waits silently durin
     await page.goto(url)
     await expectReady(page)
     await enterPack(page)
-    await saveLabel(page, 'Make preferred')
+    await saveLabel(page)
+    await starSelected(page)
     // A worker can remain registered while an asset is evicted. A 200 response
     // with an incorrect body must not restore the readiness indicator.
     deploy('damaged')
@@ -345,7 +341,7 @@ test('a failed update leaves the app usable and a valid one waits silently durin
     await expect(button(page, 'Update app')).toHaveCount(0)
     await expect(page.locator('.ranked')).toHaveCount(2)
     await expect(activeRow(page).locator('.shelf')).toHaveText('€1.29')
-    await expect(button(page, 'Unset preferred')).toBeVisible()
+    await expect(activeRow(page).locator('.star')).toBeVisible()
     await openSearch(page)
     await page.getByRole('searchbox').fill('Skyr')
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))

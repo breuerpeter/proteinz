@@ -10,6 +10,15 @@ const field = (p: Page, name: string) => p.getByLabel(name, { exact: true })
 export const activeRow = (page: Page) => page.locator('.ranked[aria-current="true"]')
 export const shelfInput = (page: Page) => page.getByRole('textbox', { name: /^Shelf price \([A-Z]{3}\)$/ })
 
+export async function starSelected(page: Page) {
+  await activeRow(page).click()
+  const details = page.getByRole('dialog', { name: 'Nutrition & sources' })
+  await details.getByRole('button', { name: 'Star', exact: true }).click()
+  await expect(details.getByRole('button', { name: 'Unstar', exact: true })).toBeVisible()
+  await details.getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(activeRow(page).locator('.star')).toBeVisible()
+}
+
 export async function setPrice(
   page: Page,
   amount: string,

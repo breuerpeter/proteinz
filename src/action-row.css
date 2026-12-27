@@ -1,0 +1,103 @@
+.rank-row {
+  position: relative;
+  flex: none;
+  overflow: clip;
+  border-radius: 17px;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.rank-row,
+.rank-row .ranked,
+.rank-row .edit-offer {
+  touch-action: pan-y pinch-zoom;
+}
+/* The selected pack never has a limit. Its price and Edit share one tap target. */
+.rank-row .edit-offer {
+  position: absolute;
+  left: calc(var(--row-inset) - 5px);
+  width: calc(48% - var(--row-inset));
+  bottom: 1px;
+  height: 54px;
+  justify-content: flex-start;
+  padding: 14px 0 0 5px;
+  gap: 5px;
+  color: var(--primary);
+  font-size: 13px;
+  font-weight: 610;
+  letter-spacing: inherit;
+}
+.rank-row .edit-offer svg {
+  width: 13px;
+  height: 13px;
+  stroke-width: 2;
+}
+.row-tray {
+  position: absolute;
+  inset-block: 8px;
+  display: flex;
+  gap: 5px;
+}
+.rank-row[data-side='right'] .row-tray {
+  left: 7px;
+  width: 87px;
+  transform: translateX(calc((var(--reveal) - 1) * 94px));
+}
+.rank-row[data-side='left'] .row-tray {
+  right: 7px;
+  width: calc(43% - 8px);
+  transform: translateX(calc((1 - var(--reveal)) * (100% + 8px)));
+}
+.row-tray button {
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  border-radius: 14px;
+  padding: 0;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: inherit;
+  line-height: 16px;
+}
+.row-tray button svg {
+  width: 21px;
+  height: 21px;
+}
+.row-tray .row-star {
+  color: light-dark(#804904, #ffda7c);
+  background: light-dark(#ffefc6, #523818);
+}
+.row-tray .row-change {
+  color: var(--primary);
+  background: light-dark(#e1eaff, #233c6e);
+}
+.row-tray .row-remove {
+  color: light-dark(#bd1840, #ff9eb2);
+  background: light-dark(#ffe9ed, #4a1f2c);
+}
+.rank-row[data-side] :is(.numbers, .edit-offer) {
+  opacity: calc(1 - 2 * var(--reveal));
+}
+.rank-row[data-side='right'] :is(.identity, .rank-number, .numbers) {
+  transform: translateX(calc(94px * var(--reveal)));
+}
+.rank-row[data-side='right'] .ranked::before {
+  opacity: calc(1 - var(--reveal));
+}
+.rank-row[data-side='left'] .numbers {
+  transform: translateX(calc(-45% * var(--reveal)));
+}
+@media (prefers-reduced-motion: no-preference) {
+  .rank-row:not([data-dragging]) :is(.row-tray, .identity, .rank-number, .numbers, .edit-offer) {
+    transition:
+      transform 165ms cubic-bezier(0.2, 0.8, 0.2, 1),
+      opacity 140ms ease;
+  }
+}
+@media (max-width: 365px) {
+  .rank-row .edit-offer {
+    padding-top: 20px;
+  }
+  .row-tray button {
+    font-size: 11px;
+  }
+}

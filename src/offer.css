@@ -68,26 +68,15 @@
 .offer-actions {
   display: flex;
   flex: none;
-  gap: 10px;
   padding: 12px clamp(12px, 4.3vw, 18px) max(16px, env(safe-area-inset-bottom));
 }
 .offer-actions button {
   height: 50px;
   border-radius: 15px;
-  background: var(--wash);
   flex: 1;
   font-size: 15px;
   font-weight: 600;
   letter-spacing: -0.02em;
-}
-.offer-actions .favorite {
-  flex: 0 0 52px;
-}
-.offer-actions .favorite[aria-pressed='true'] {
-  color: var(--primary);
-}
-.offer-actions .scan-offer {
-  flex: 1.25;
   color: white;
   background: light-dark(#2144ed, #3257fa);
 }

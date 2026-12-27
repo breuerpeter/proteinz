@@ -1,4 +1,4 @@
-import { enterPack, activeRow, shelfInput, setPrice } from './labels'
+import { enterPack, activeRow, shelfInput, setPrice, starSelected } from './labels'
 import { expect, test, type Page } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 import { addProduct, expectEmptyFooter, expectSoloFooter, openSearch, startNextTrip } from './navigation'
@@ -109,8 +109,7 @@ test('closing an edit and reselecting a product preserve the saved price, date a
   await page.goto('/')
   await enterPack(page)
   await enterPack(page, 'ja! Skyr Natur', '1.29', 'Save product')
-  await button(page, 'Make preferred').click()
-  await expect(button(page, 'Unset preferred')).toBeVisible()
+  await starSelected(page)
   const before = await snapshot()
   expect(before.products[0].priceConfirmedAt).toBe('2025-03-10T12:00:00.000Z')
   await page.clock.setFixedTime(new Date('2025-04-04T12:00:00.000Z'))
@@ -192,8 +191,7 @@ test('a scanned favorite from an earlier visit can be selected from a single row
   await button(page, 'Use barcode').click()
   await expect(activeRow(page).locator('.name')).toHaveText(product.product_name_de)
   await setPrice(page, '1.10', 'Save product')
-  await button(page, 'Make preferred').click()
-  await expect(button(page, 'Unset preferred')).toBeVisible()
+  await starSelected(page)
   await startNextTrip(page)
   await expectSoloFooter(page)
   await enterPack(page, 'ja! Skyr Natur', '1.29')
@@ -202,7 +200,7 @@ test('a scanned favorite from an earlier visit can be selected from a single row
   await expect(favorite.locator('.delta')).toHaveText('−€0.05')
   await favorite.click()
   await expect(activeRow(page).locator('.shelf')).toHaveText('€1.10')
-  await expect(button(page, 'Unset preferred')).toBeVisible()
+  await expect(activeRow(page).locator('.star')).toBeVisible()
   await checkCollection(page)
 })
 

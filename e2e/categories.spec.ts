@@ -1,4 +1,4 @@
-import { activeRow, enterPack, shelfInput } from './labels'
+import { activeRow, enterPack, shelfInput, starSelected } from './labels'
 import { expect, test, type Page } from '@playwright/test'
 
 const field = (page: Page, name: string) => page.getByLabel(name, { exact: true })
@@ -105,7 +105,7 @@ test('custom categories can be reused and filtered without changing favorites or
   await shelfInput(page).fill('1.29')
   await button(page, 'Save product').click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  await button(page, 'Make preferred').click()
+  await starSelected(page)
   await openLabel(page, 'Arla Skyr Natur')
   await field(page, 'Category').selectOption({ label: 'Thick yogurt' })
   await shelfInput(page).fill('1.10')
@@ -123,7 +123,9 @@ test('custom categories can be reused and filtered without changing favorites or
   await field(page, 'Category name').fill('Thicker yogurt')
   await button(page, 'Save changes').click()
   await expect(button(page, 'Thicker yogurt')).toBeVisible()
-  await expect(button(page, 'Make preferred')).toBeVisible()
+  await expect(activeRow(page).locator('.star')).toHaveCount(0)
+  await activeRow(page).click()
+  await expect(button(page, 'Star')).toBeVisible()
 })
 
 test('temporary custom categories are filterable without saving them', async ({ page }) => {

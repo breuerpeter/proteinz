@@ -1,9 +1,10 @@
 import { useState, type ReactNode } from 'react'
-import { Copy, ScanBarcode, Settings, Star, WifiOff } from 'lucide-react'
+import { Copy, ScanBarcode, Settings, WifiOff } from 'lucide-react'
 import { exampleComparison, type Action, type Draft } from './draft'
 import { nextPackName } from './label'
 import type { Category, Data, Product } from './model'
-import { preferred, Sheet, type Write } from './ui'
+import { Sheet, type Write } from './ui'
+import type { RowActions } from './ActionRow'
 import Browse from './Browse'
 import ProductEditor, { copyVariant } from './ProductEditor'
 import ProteinRuler from './ProteinRuler'
@@ -45,7 +46,7 @@ type Props = {
   code: (barcode: string) => void
   submit: (action: Action) => void
   busy: boolean
-  make: (p: Product) => void
+  actions: RowActions
   lookup: () => void
   loading: boolean
   online: boolean
@@ -64,7 +65,6 @@ export default function Offer(props: Props) {
         products: [...data.products, ...trip],
         categories: [...data.categories, ...props.tripCategories],
       }
-  const favorite = preferred(data, p)
   const methods = mode && (
     <div className="segments" role="group" aria-label="Add method">
       {addMethods.map(([id, text, label]) => (
@@ -102,32 +102,12 @@ export default function Offer(props: Props) {
           choose={choose}
           trip={trip}
           example={!!example}
+          actions={props.actions}
+          problem={problem}
+          busy={busy}
           sortBy={(sort) => void write({ ...data, settings: { ...data.settings, sort } })}
         />
         <nav className="offer-actions" aria-label="Product actions">
-          {!example && (
-            <>
-              {snapshot.products.length > 1 && (
-                <button
-                  className="favorite"
-                  aria-pressed={favorite}
-                  aria-label={favorite ? 'Unset preferred' : 'Make preferred'}
-                  title={favorite ? 'Unset preferred' : base ? 'Make preferred' : 'Save as preferred'}
-                  disabled={busy || !p.priceCents || !!data.settings.currencyPending}
-                  onClick={() => (base ? props.make(p) : props.submit('prefer'))}
-                >
-                  <Star size={20} fill={favorite ? 'currentColor' : 'none'} />
-                </button>
-              )}
-              <button
-                className="edit-offer"
-                aria-label="Edit label"
-                onClick={() => set({ ...home, editing: true })}
-              >
-                Edit
-              </button>
-            </>
-          )}
           <button
             className="scan-offer"
             aria-label={example ? 'Add first product' : 'Add product'}

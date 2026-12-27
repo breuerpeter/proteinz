@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test'
 import { addProduct, expectSoloFooter, discard } from './navigation'
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
-import { activeRow, setPrice } from './labels'
+import { activeRow, setPrice, starSelected } from './labels'
 async function enter(page: Page, protein: string, amount?: string) {
   await addProduct(page).click()
   await button(page, 'Enter manually').click()
@@ -32,8 +32,10 @@ test('the example has one full-width action until the first usable label, includ
   await expect(start).toBeVisible()
   await enter(page, '20')
   await expectSoloFooter(page)
+  await expect(page.getByText('Enter a shelf price.', { exact: true })).toBeVisible()
+  await expect(button(page, 'Edit label')).toHaveText('Enter price')
   await button(page, 'Edit label').click()
-  await expect(button(page, 'Make preferred')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /^(Star|Save & star|Unstar)$/ })).toHaveCount(0)
   await button(page, 'Discard offer').click()
   await expect(start).toBeVisible()
   await expect(button(page, 'My Products')).toHaveCount(0)
@@ -47,16 +49,22 @@ test('a lone favorite stays saved when another item leaves and rejoins the trip'
   await enter(page, '50')
   const saved = page.locator('.ranked').filter({ hasText: 'Pack 1' })
   await saved.click()
-  await button(page, 'Make preferred').click()
+  await starSelected(page)
   await expect(saved.locator('.star')).toBeVisible()
   await page.locator('.ranked').filter({ hasText: 'Pack 2' }).click()
   await discard(page)
   await expectSoloFooter(page)
   await page.reload()
   await expectSoloFooter(page)
+  await expect(saved.locator('.star')).toBeVisible()
+  await saved.click()
+  await expect(page.getByRole('dialog', { name: 'Nutrition & sources' })).toBeVisible()
+  await expect(page.getByRole('button', { name: /^(Star|Save & star|Unstar)$/ })).toHaveCount(0)
+  await button(page, 'Close').click()
   await enter(page, '30')
   await saved.click()
-  await expect(button(page, 'Unset preferred')).toBeVisible()
+  await activeRow(page).click()
+  await expect(button(page, 'Unstar')).toBeVisible()
 })
 
 test('identical bars keep distinct names across save, edits and reopening', async ({ page }) => {
@@ -77,16 +85,20 @@ test('identical bars keep distinct names across save, edits and reopening', asyn
   await expect(activeRow(page).locator('.name')).toHaveText('Mint bar')
 })
 
-test('an empty profile never reports no local matches while searching online', async ({ page }) => {
-  await page.route('**/api/off/search', (route) =>
-    route.fulfill({ json: { products: [{ code: '012345678905', product_name: 'Yogurt' }] } }),
-  )
-  await addProduct(page).click()
-  await button(page, 'Search products').click()
-  const input = page.getByRole('searchbox')
-  await input.fill('Yogurt')
-  await expect(page.getByText('No local matches.')).toHaveCount(0)
-  await input.press('Enter')
-  await expect(page.getByRole('button', { name: /Yogurt/ })).toBeVisible()
-  await expect(page.getByText('No local matches.')).toHaveCount(0)
+test.describe('Online search', () => {
+  // WebKit can route fetches through the service worker before Playwright's mock sees them.
+  test.use({ serviceWorkers: 'block' })
+  test('an empty profile never reports no local matches while searching online', async ({ page }) => {
+    await page.route('**/api/off/search', (route) =>
+      route.fulfill({ json: { products: [{ code: '012345678905', product_name: 'Yogurt' }] } }),
+    )
+    await addProduct(page).click()
+    await button(page, 'Search products').click()
+    const input = page.getByRole('searchbox')
+    await input.fill('Yogurt')
+    await expect(page.getByText('No local matches.')).toHaveCount(0)
+    await input.press('Enter')
+    await expect(page.getByRole('button', { name: /Yogurt/ })).toBeVisible()
+    await expect(page.getByText('No local matches.')).toHaveCount(0)
+  })
 })

@@ -1,4 +1,4 @@
-import { activeRow, enterPack, shelfInput } from './labels'
+import { activeRow, enterPack, shelfInput, starSelected } from './labels'
 import { test, expect, type Page } from '@playwright/test'
 import { join } from 'node:path'
 
@@ -43,8 +43,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await enterPack(page, 'Arla Der Cremige', '1.99', 'Save product')
     await review('solo')
     await enterPack(page, 'ja! Skyr Natur', '1.29', 'Save product')
-    await button(page, 'Make preferred').click()
-    await expect(button(page, 'Unset preferred')).toBeVisible()
+    await starSelected(page)
     await enterPack(page, 'Speisequark', '1.19', 'Save product')
     await enterPack(page)
     await review('entry')

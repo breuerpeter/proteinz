@@ -2,8 +2,9 @@ import { productSearch } from './productSearch'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Item, ItemGroup } from '@/components/ui/item'
-import { Info, Search, X } from 'lucide-react'
-import { type CSSProperties, useLayoutEffect, useRef, useState } from 'react'
+import { Info, Search, Star, X } from 'lucide-react'
+import ActionRow, { useRevealedRow, type RowActions } from './ActionRow'
+import { type CSSProperties, type ReactNode, useLayoutEffect, useRef, useState } from 'react'
 import { type Data, type Product, type Sort, nutrients } from './model'
 import { delta, metrics, percent, rank, relativeScore, threshold, validPrice } from './math'
 import { labelUnit } from './label'
@@ -29,6 +30,9 @@ type Props = {
   data: Data
   trip: Product[]
   example: boolean
+  actions: RowActions
+  problem: ReactNode
+  busy: boolean
   sortBy: (s: Sort) => void
   choose: (p: Product) => void
 }
@@ -119,7 +123,13 @@ export const labels = {
   leucineMgPerG: 'Leucine (mg/g protein)',
   leucineConfidence: 'Leucine confidence (%)',
 }
-function Facts({ p, data, trip, example }: Pick<Props, 'p' | 'data' | 'trip' | 'example'>) {
+function Facts({
+  p,
+  data,
+  trip,
+  example,
+  children,
+}: Pick<Props, 'p' | 'data' | 'trip' | 'example'> & { children: React.ReactNode }) {
   const { targetGrams: t, weights } = data.settings
   const fx = useExchange()
   const m = metrics(p, t, weights, fx)
@@ -172,7 +182,10 @@ function Facts({ p, data, trip, example }: Pick<Props, 'p' | 'data' | 'trip' | '
   ]
   return (
     <div className="detail">
-      <h3>{p.name}</h3>
+      <div className="fact-heading">
+        <h3>{p.name}</h3>
+        {children}
+      </div>
       <small>
         {example ? 'Example' : trip.some((row) => row.id === p.id) ? 'This trip' : day(p.priceConfirmedAt)}
       </small>
@@ -352,15 +365,22 @@ function ProductRow({ row, position, open, data, p }: RowProps) {
   )
 }
 
-export default function Results({ p, data, trip, example, choose, sortBy }: Props) {
+export default function Results({ p, data, trip, example, choose, sortBy, actions, problem, busy }: Props) {
   const fx = useExchange()
-  const [facts, showFacts] = useState(false)
+  const [factsId, showFacts] = useState<string>()
+  if (factsId && factsId !== p.id) showFacts(undefined)
   const [inCategory, filter] = useState(false)
   const [search, setSearch] = useState<{ query: string; selected: string }>()
   const searchButton = useRef<HTMLButtonElement>(null)
   const list = useRef<HTMLDivElement>(null)
+  const swipe = useRevealedRow()
   const { sort, weights, targetGrams: t } = data.settings
   const { products } = data
+  const tripIds = new Set(trip.map((item) => item.id))
+  function starLabel(row: Product) {
+    if (example || products.length < 2 || !row.priceCents || data.settings.currencyPending) return
+    return preferred(data, row) ? 'Unstar' : tripIds.has(row.id) ? 'Save & star' : 'Star'
+  }
   const scopes = products.some((row) => row.category !== p.category)
   const categoryOnly = scopes && inCategory
   const scope = categoryOnly ? products.filter((row) => row.category === p.category) : products
@@ -453,24 +473,44 @@ export default function Results({ p, data, trip, example, choose, sortBy }: Prop
         aria-label={'Compared with ' + p.name + ' per ' + t + ' g protein'}
         style={{ '--rank-digits': String(scope.length).length } as CSSProperties}
       >
-        {shown.map((row) => (
-          <ProductRow
-            key={row.id}
-            row={row}
-            p={p}
-            data={data}
-            position={ranked.length > 1 ? String(positions.get(row.id) ?? '—') : ''}
-            open={() => (row.id === p.id ? showFacts(true) : choose(row))}
-          />
-        ))}
+        {shown.map((row) => {
+          const current = row.id === p.id
+          return (
+            <ActionRow
+              key={row.id}
+              row={row}
+              current={current}
+              onTrip={tripIds.has(row.id)}
+              starLabel={starLabel(row)}
+              actions={example ? undefined : actions}
+              busy={busy}
+              {...swipe}
+            >
+              <ProductRow
+                row={row}
+                p={p}
+                data={data}
+                position={ranked.length > 1 ? String(positions.get(row.id) ?? '—') : ''}
+                open={() => (current ? showFacts(row.id) : choose(row))}
+              />
+            </ActionRow>
+          )
+        })}
         {query && !shown.some(matches) && <p role="status">No matches</p>}
         {products.length === 1 && (
-          <p>{p.priceCents ? 'Add a second product to compare.' : 'Enter a shelf price in Edit.'}</p>
+          <p>{p.priceCents ? 'Add a second product to compare.' : 'Enter a shelf price.'}</p>
         )}
       </ItemGroup>
-      {facts && (
-        <Sheet title="Nutrition & sources" close={() => showFacts(false)}>
-          <Facts p={p} data={data} example={example} trip={trip} />
+      {factsId === p.id && (
+        <Sheet title="Nutrition & sources" close={() => showFacts(undefined)}>
+          {problem}
+          <Facts p={p} data={data} example={example} trip={trip}>
+            {starLabel(p) && (
+              <Button variant="link" disabled={busy} onClick={() => actions.star(p)}>
+                <Star fill={preferred(data, p) ? 'currentColor' : 'none'} /> {starLabel(p)}
+              </Button>
+            )}
+          </Facts>
           {rows.length > 1 && (
             <ComparisonTable p={p} data={data} others={rows.filter((row) => row.id !== p.id)} />
           )}

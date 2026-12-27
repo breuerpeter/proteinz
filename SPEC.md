@@ -9,7 +9,7 @@ Compare grocery products for the same amount of protein on a phone, including of
 1. On a clean en-IE profile, show **Example** with Greek yogurt selected and a Protein bar. At 25 g protein, the €3.00 yogurt costs €1.50 per portion and the €1.50 bar costs €1.88. The bar shows +€0.38, +100 kcal and **Pay up to €1.20**. Tap the bar. The yogurt’s limit becomes €3.75. Neither example enters Search, storage or export.
 2. Use **Add first product → Manual**. With **Per pack**, enter 50 g protein and €3.00. Choose **Use label**. Only Pack 1 remains. Show €1.50 and 0.5 packs. Omit calories because none are known.
 3. Add a second pack containing 20 g protein and no price. It becomes selected. Show its portion as 1.25 packs. Tap Pack 1. Pack 2 now shows **Pay up to €1.20**. The app must never copy that amount into the label.
-4. Select Pack 2 and use **Edit** to enter €1.00. Choose **Use label**. Pack 1 now shows +€0.25 for 25 g protein. Choosing Pack 1 reverses the sign. Add a third product and compare all three in the same list. No extra comparison step is needed.
+4. Select Pack 2, tap **Enter price** and enter €1.00. Choose **Use label**. Pack 1 now shows +€0.25 for 25 g protein. Choosing Pack 1 reverses the sign. Add a third product and compare all three in the same list. No extra comparison step is needed.
 5. Save one priced pack in Edit. Reload offline. Both temporary and saved items can reappear in the same list. A backup contains only the saved product.
 
 ### Comparing with a saved collection
@@ -39,13 +39,28 @@ At 390 CSS px use the compact 152 px dial and 100 px rows. Each row has a narrow
 
 - **Left** contains the name with an optional favorite mark, shelf price with pack size, then the whole-pack limit if available. These values do not respond to the protein ruler. Show total protein per pack only in details.
 - **Right** contains the portion cost in the strongest weight, energy, then portion mass or fraction of a pack. Place signed cost and calorie badges immediately before their corresponding absolute amounts. Teal indicates lower, raspberry higher, neutral an exact energy tie or a cost tie under the one-increment rule. Keep plus/minus signs visible.
-- Keep the same tracks, heights and number anchors when a value or comparison is unavailable. Use tabular figures and right alignment. No duplicate product or portion summary above the list. Keep the ruler, rank controls and bottom actions reachable while the list scrolls. A wider screen centers the same layout.
+- Keep the same tracks, heights and number anchors when a value or comparison is unavailable. Use tabular figures and right alignment. No duplicate product or portion summary above the list. Keep the ruler, rank controls and a single full-width footer button reachable while the list scrolls. Show **Add first product** with the example and **Add** thereafter. A wider screen centers the same layout.
 
 ### Launch and product selection
 
 Show examples only with zero products. Prefer the last available personal selection, then the latest saved product, then a remaining trip item. A successful acquisition selects the product. A local barcode match reopens it without creating a duplicate. Select by ID, including for different sizes of the same product. Keep example selections out of personal history.
 
-Tap any other row to change the reference in place. Tapping the highlighted row opens **Nutrition & sources** for its full name, basis, original price and date or trip status, nutrient values and comparison details. Use a single sheet above home for this, Add, Edit, Settings or Offline. Closing returns to the list. No automatic keyboard when changing products.
+Tap any other row to change the reference in place. On the highlighted personal product, use the **Pay up to** line for a pencil and **Edit**, or **Enter price** if unpriced. Include the shelf price above in the same tap target. Tapping the rest of the highlighted row opens **Nutrition & sources** for its full name, basis, original price and date or trip status, nutrient values and comparison details. Use a single sheet above home for this, Add, Edit, Settings or Offline. Closing returns to the list. Keep the keyboard closed until the shopper focuses an input.
+
+### Row actions
+
+Swipe a saved or temporary product horizontally to reveal buttons within that row. Keep the product identifiable and the other rows still. Examples are read-only.
+
+| Gesture | Saved product | This trip | Access without swiping |
+|---|---|---|---|
+| Swipe right | **Star** or **Unstar** | **Save & star** | Beside the name in **Nutrition & sources** |
+| Swipe left | **Edit** and **Delete** | **Edit** and **Remove** | **Edit** or **Enter price** on the highlighted row, then the editor’s delete or discard action |
+
+Hide favorite actions for an unpriced product, a pending currency choice or a single product. Count saved and temporary products together before filtering.
+
+Open swipe actions on one row at a time. Tap away, press Escape or scroll to dismiss them. Preserve vertical scrolling and keep horizontal drags on the ruler independent. Even a full swipe just reveals actions. Require a separate tap to act. A canceled gesture must never select, edit, save or remove a pack.
+
+Act on the swiped row’s ID, even when another product is selected. Keep that reference, search and scope. For **Delete** and **Remove**, show a native confirmation naming the pack. Cancel leaves the pack and its preference intact.
 
 ### This trip
 
@@ -55,7 +70,8 @@ A complete unsaved label is usable even with no price. Keep the latest accepted 
 
 - **Add** is the sole entry point for new packs. Start the camera and keep barcode entry, Search and Manual available immediately. After a camera failure remember the successful alternative for this trip. Stop capture on switch, backgrounding, dismissal or match.
 - **Use label** applies a temporary label and optional price. **Save product** creates a record with a valid price and label. **Save changes** commits a saved label and price together. Cancel preserves the previous record. Preserve the original timestamp and currency for unrelated edits. Set a new confirmation time only on first save or a price or currency change. Report errors without discarding input.
-- The bottom star sets or clears the category preference. On a complete priced trip item it saves the product as preferred. Hide the star with one product. Confirm deletion of a saved product in Edit and clear its preference. For a different pack of a saved product use **Add → Scan → Copy for another size**. Reuse label data, drop the barcode, price and record identity and require a different weight.
+- **Save & star** saves the accepted trip label once and sets it as the [category favorite](#categories-and-preferences). **Unstar** keeps the saved product. Deleting a saved product requires confirmation and clears its preference.
+- For a different pack of a saved product use **Add → Scan → Copy for another size**. Reuse label data, drop the barcode, price and record identity and require a different weight.
 
 ### Rankings and comparison
 

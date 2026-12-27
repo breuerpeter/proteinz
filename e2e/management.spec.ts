@@ -1,4 +1,4 @@
-import { activeRow, comparison, enterPack } from './labels'
+import { activeRow, comparison, enterPack, starSelected } from './labels'
 import { expectSoloFooter, openSearch, positions } from './navigation'
 import { expect, test, type Page } from '@playwright/test'
 
@@ -7,26 +7,31 @@ const button = (page: Page, name: string) => page.getByRole('button', { name, ex
 const row = (page: Page, name: string) => page.locator('.ranked').filter({ hasText: name })
 const save = (page: Page, name: string, price: string) => enterPack(page, name, price, 'Save product')
 
-test('each product is a single keyboard target, with one favorite action for the selection', async ({
-  page,
-}) => {
+test('the keyboard reaches every product, one inline edit and the star in details', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 680 })
   await page.goto('/')
   await save(page, 'Arla Skyr Natur', '1.10')
   await save(page, 'ja! Skyr Natur', '1.29')
   const rows = page.locator('.rank-list')
-  await expect(rows.getByRole('button')).toHaveCount(2)
+  await expect(rows.getByRole('button')).toHaveCount(3)
+  await expect(rows.getByRole('button', { name: 'Edit label' })).toHaveText('Edit')
+  await expect(page.getByRole('navigation').getByRole('button')).toHaveText(['Add'])
   await expect(rows).toHaveAccessibleName('Compared with ja! Skyr Natur per 25 g protein')
   await expect(page.getByRole('button', { name: /^(Manage |Delete|Checked today|My Products)/ })).toHaveCount(
     0,
   )
   expect(await rows.evaluate((el) => el.scrollWidth)).toBeLessThanOrEqual(320)
-  await button(page, 'Make preferred').press('Space')
-  await expect(button(page, 'Unset preferred')).toBeVisible()
+  await activeRow(page).press('Enter')
+  await button(page, 'Star').press('Space')
+  await expect(button(page, 'Unstar')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(activeRow(page).locator('.star')).toBeVisible()
   await row(page, 'Arla Skyr Natur').press('Enter')
   await expect(activeRow(page).locator('.shelf')).toHaveText('€1.10')
-  await expect(button(page, 'Make preferred')).toBeVisible()
-  await button(page, 'Edit label').click()
+  await activeRow(page).press('Enter')
+  await expect(button(page, 'Star')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await button(page, 'Edit label').press('Enter')
   await expect(button(page, 'Delete product')).toBeVisible()
 })
 
@@ -39,9 +44,13 @@ test('the active product stays distinct from a favorite after switching rows or 
   const arla = row(page, 'Arla Skyr Natur')
   const ja = row(page, 'ja! Skyr Natur')
   await expect(activeRow(page)).toContainText('Arla Skyr Natur')
-  await expect(button(page, 'Make preferred')).toBeDisabled()
+  await expect(button(page, 'Edit label')).toHaveText('Enter price')
+  await arla.click()
+  await expect(page.getByRole('dialog', { name: 'Nutrition & sources' })).toBeVisible()
+  await expect(page.getByRole('button', { name: /^(Star|Save & star|Unstar)$/ })).toHaveCount(0)
+  await button(page, 'Close').click()
   await ja.click()
-  await button(page, 'Make preferred').click()
+  await starSelected(page)
   await expect(ja).toHaveAccessibleDescription(/Favorite/)
   await arla.click()
   await expect(activeRow(page)).toContainText('Arla Skyr Natur')
@@ -52,7 +61,7 @@ test('the active product stays distinct from a favorite after switching rows or 
   await expect(arla).toHaveAttribute('aria-current', 'true')
   await expect(ja).toHaveAccessibleDescription(/Favorite/)
   await ja.click()
-  await expect(button(page, 'Unset preferred')).toBeVisible()
+  await expect(activeRow(page).locator('.star')).toBeVisible()
   await expect(activeRow(page).locator('.shelf')).toHaveText('€1.29')
 })
 
