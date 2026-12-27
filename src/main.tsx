@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { resume, useTrip } from './trip'
 import { other, blank, fresh, type Product, type Data } from './model'
@@ -82,23 +82,24 @@ function App() {
   const [loading, setLoading] = useState(false)
   const request = useRef<AbortController | null>(null)
   const writing = useRef(false)
-  const [pendingTarget, setTarget] = useState<number>()
-  // Ruler key repeats can outpace IndexedDB. Apply only the latest choice to the latest committed data.
+  // The next key must start from the last input, even while an earlier save is rendering.
+  const [requestedTarget, setTarget] = useState<number>()
+  const targetDirty = requestedTarget !== undefined && requestedTarget !== store?.data.settings.targetGrams
+  useLayoutEffect(() => {
+    // A completed transaction is usable only once write() sees its new revision.
+    writing.current = false
+  }, [store])
   useEffect(() => {
-    if (!store || pendingTarget === undefined || writing.current) return
+    if (!store || !targetDirty || writing.current || conflict) return
     const { data } = store
-    if (conflict || pendingTarget === data.settings.targetGrams) {
-      setTarget(undefined)
-      return
-    }
-    void write({ ...data, settings: { ...data.settings, targetGrams: pendingTarget } })
-  }, [store, pendingTarget, conflict])
+    void write({ ...data, settings: { ...data.settings, targetGrams: requestedTarget } })
+  }, [store, requestedTarget, targetDirty, conflict])
   const offline = useOffline(() => {
     return (
       !adding &&
       !document.querySelector('dialog[open], input:focus, select:focus') &&
       !writing.current &&
-      pendingTarget === undefined &&
+      !targetDirty &&
       !temporary &&
       !settings &&
       !active &&
@@ -187,14 +188,14 @@ function App() {
           setConflict(true)
           setSettings(false)
         } catch {
+          writing.current = false
           setError('Could not reload your collection. Try again.')
           return false
         }
       }
+      writing.current = false
       setError((e as Error).message || 'Cannot save. Export a backup and check available storage.')
       return false
-    } finally {
-      writing.current = false
     }
   }
   function cancelEdit() {
@@ -227,6 +228,7 @@ function App() {
     cancelEdit()
   }
   function reset() {
+    setTarget(undefined)
     trip.clear()
     remember(null)
     setAdding(undefined)
@@ -419,9 +421,11 @@ function App() {
         )}
         <Offer
           home={home}
-          target={pendingTarget ?? data.settings.targetGrams}
+          target={requestedTarget ?? data.settings.targetGrams}
           draft={draft}
-          setTarget={(update) => setTarget((current) => update(current ?? data.settings.targetGrams))}
+          setTarget={(update) =>
+            !conflict && setTarget((current) => update(current ?? data.settings.targetGrams))
+          }
           problem={problem}
           mode={adding}
           tripCategories={trips.flatMap(({ category }) => category ?? [])}

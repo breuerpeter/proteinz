@@ -22,6 +22,21 @@ test('the ruler adjusts equal protein portions without changing pack amounts or 
   expect(await positions(page)).toEqual(before)
 })
 
+test('each key counts across consecutive target saves', async ({ page }) => {
+  await comparison(page)
+  const ruler = page.getByRole('slider')
+  await ruler.focus()
+  // The last Home starts at 1 g, then two ten-gram steps and four single grams yield 25.
+  const keys = ['Home', 'End', 'Home', 'PageUp', 'PageUp', ...Array(4).fill('ArrowRight')]
+  for (let round = 0; round < 10; round++) {
+    for (const key of keys) await page.keyboard.press(key)
+    await expect(ruler).toHaveAttribute('aria-valuenow', '25')
+  }
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await page.reload()
+  await expect(ruler).toHaveAttribute('aria-valuenow', '25')
+})
+
 test('drag, tap, cancel and keyboard keep one centered ruler independent of prices', async ({ page }) => {
   await page.goto('/')
   const ruler = page.getByRole('slider', { name: 'Grams of protein' })
