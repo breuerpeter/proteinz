@@ -7,6 +7,7 @@ import { preferred, Sheet, type Write } from './ui'
 import Browse from './Browse'
 import ProductEditor, { copyVariant } from './ProductEditor'
 import ProteinRuler from './ProteinRuler'
+import ProteinTarget from './ProteinTarget'
 import QuickLabel from './QuickLabel'
 import Results from './Results'
 import Scanner from './Scanner'
@@ -92,9 +93,7 @@ export default function Offer(props: Props) {
           <button className="gear" aria-label="Settings" title="Settings" onClick={props.settings}>
             <Settings size={20} />
           </button>
-          <h1 className="target">
-            <strong>{target}</strong> g protein
-          </h1>
+          <ProteinTarget grams={target} />
           <ProteinRuler target={target} preview={setPreview} commit={props.setTarget} />
         </header>
         <Results

@@ -16,6 +16,7 @@ Selection and ranking answer different questions. Mark the selected row with a t
 
 A shelf price belongs to a physical pack. A protein target applies to the whole basket. The shopper changes one target to compare many portions. Give that shared variable the prominent ruler and keep the pack’s price in the same editor as its other label facts.
 
+- Let the lowercase **proteinz** wordmark label the target so the app name takes no extra space above the list. A subdued **z** keeps “protein” easy to read at a glance. Keep the unit and wordmark still as the number changes so the eye can follow the amount.
 - Group identity, shelf price and pack size on the left. Keep **Pay up to** here because it is a whole-pack amount independent of the target. It can change with the selected reference, label, currency or rates. Do not spend a row on total pack protein. It remains available in nutrition details.
 - Put the equal-protein portion cost first on the right, followed by calories and the required food quantity. Keep each absolute figure in the same place for every row, selected or otherwise. Show each fact once on home. Repeating the portion in the header or splitting three metrics into competing columns hurt scanning on a phone.
 - A single dial color cannot represent both cheaper and dearer alternatives. Keep the ruler cobalt. Use compact signed changes next to their own numbers. Teal means lower, raspberry means higher, and equal values are neutral. Apply the same convention to calories. Fewer calories are not every shopper’s goal, so show the sign and avoid giving a health verdict.
@@ -25,7 +26,7 @@ A shelf price belongs to a physical pack. A protein target applies to the whole 
 
 ## 3. Give product acquisition one entrance
 
-Use two levels, home and one task sheet. Keep related fields, help and choices inline. Use native confirmation for destructive choices. Keep **Add** and **Edit** within thumb reach, and Settings at the top right. Use the tab and installation icons for identity.
+Use two levels, home and one task sheet. Keep related fields, help and choices inline. Use native confirmation for destructive choices. Keep **Add** and **Edit** within thumb reach, and Settings at the top right.
 
 - **Add** starts the camera in one tap because the pack is often already in hand. Type a barcode there or switch to **Search** or **Manual** without leaving Add. Stop capture on switch, match, dismissal or backgrounding. Never start the camera at launch. A failed camera should cost one detour per trip. Return to the last successful Manual or Search method while keeping Scan available for a deliberate retry. Cancelled or incomplete attempts reveal no preference.
 - Search saved and current-trip labels locally. Submit a query to search online. Exclude fictional labels. When there is nothing local to search, “No local matches” can look like a failed online search. Omit that message.

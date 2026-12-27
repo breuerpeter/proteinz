@@ -34,7 +34,7 @@ test('the target lives on Compare, installation help is visible and offline read
   expect(box.width).toBeGreaterThanOrEqual(44)
   expect(box.height).toBeGreaterThanOrEqual(44)
   expect(box.x).toBe(390 - gear.x - gear.width)
-  expect(box.x + box.width).toBeLessThanOrEqual((await page.locator('.dial .target strong').boundingBox())!.x)
+  expect(box.x + box.width).toBeLessThanOrEqual((await page.locator('.target .amount').boundingBox())!.x)
   expect(Math.abs(box.y + box.height / 2 - gear.y - gear.height / 2)).toBeLessThan(2)
   expect(await position()).toEqual(before)
   await icon.click()

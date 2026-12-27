@@ -29,7 +29,11 @@ The table is a numerical oracle. Display these values in the two groups describe
 
 ### Vernier interaction model
 
-Use the approved **Side by side** arrangement. Keep the unbranded cobalt header with a fixed lime pointer, Settings top right and Offline top left only when needed. The header has one quantity, the shared protein target. Start at 25 g. Accept 1–100 g in whole grams. Move one tick per gram, with numbered graduations every five. A leftward drag increases the target. Tapping a tick sets it. Support arrows, Page Up/Down in tens and Home/End. Preview during a drag, restore on cancellation and persist the last accepted target. A failed write must be visible and allow retry.
+Use the approved **Side by side** arrangement. Keep the cobalt dial with a fixed lime pointer, Settings top right and Offline top left only when needed.
+
+The dial has one heading. Align the live number, **g** and lowercase **proteinz** wordmark on a shared baseline. The top of **22** lines up with the top of **p**. Repeat the lime pointer over the **i** and set the **z** to 50% opacity. Reserve room for **100** so the unit and wordmark stay fixed. Give the heading the accessible name “25 g protein” at 25 g, updating the number with the ruler.
+
+Start at 25 g unless a saved target exists. Accept 1–100 g in whole grams. Move one tick per gram, with numbered graduations every five. A leftward drag increases the target. Tapping a tick sets it. Support arrows, Page Up/Down in tens and Home/End. Preview during a drag, restore on cancellation and persist the last accepted target. A failed write must be visible and allow retry.
 
 At 390 CSS px use the compact 152 px dial and 100 px rows. Each row has a narrow rank gutter and two aligned groups.
 

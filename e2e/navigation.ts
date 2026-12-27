@@ -39,7 +39,7 @@ export async function discard(page: Page) {
 // A badge can grow toward the left but cannot move the number to its right.
 export function positions(page: Page, scope: 'outer' | 'all' = 'all') {
   const regions =
-    '.dial, .target, .target strong, .gear, .protein-ruler, .scoreboard, .rank-head, .rank-list, .ranked, .rank-number, .identity, .row-title, .pack-facts, .pack, .numbers, .bill, .calories, .portion, .offer-actions, .offer-actions button'
+    '.dial, .target, .target svg, .target .unit, .logotype, .gear, .protein-ruler, .scoreboard, .rank-head, .rank-list, .ranked, .rank-number, .identity, .row-title, .pack-facts, .pack, .numbers, .bill, .calories, .portion, .offer-actions, .offer-actions button'
   const details = scope === 'all' ? ', .rank-head .picker, .rank-head .scope, .cost, .kcal' : ''
   return page.locator(regions + details).evaluateAll((elements) =>
     elements.map((el) => {

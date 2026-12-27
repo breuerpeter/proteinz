@@ -2,6 +2,44 @@ import { test, expect } from '@playwright/test'
 import { activeRow, comparison } from './labels'
 import { positions, expectSavedTarget } from './navigation'
 
+test('the dial wordmark shares the target baseline and clears both controls offline', async ({
+  page,
+  context,
+}) => {
+  await page.setViewportSize({ width: 320, height: 740 })
+  await page.goto('/')
+  const heading = page.getByRole('heading', { level: 1 })
+  const ruler = page.getByRole('slider')
+  await expect(heading).toHaveAccessibleName('25 g protein')
+  await context.setOffline(true)
+  const offline = page.getByRole('button', { name: 'Offline', exact: true })
+  await expect(offline).toBeVisible()
+  for (let i = 0; i < 3; i++) await ruler.press('ArrowLeft')
+  await expect(heading).toHaveAccessibleName('22 g protein')
+  const letters = heading.locator('.logotype path')
+  await expect(letters.last()).toHaveCSS('opacity', '0.5')
+  const amount = heading.locator('.amount')
+  const digits = (await amount.boundingBox())!
+  const p = (await letters.first().boundingBox())!
+  const z = (await letters.last().boundingBox())!
+  expect(digits.y).toBeCloseTo(p.y, 1)
+  expect(digits.y + digits.height).toBeCloseTo(z.y + z.height, 1)
+  const before = await positions(page)
+  for (const [key, grams] of [
+    ['Home', '1'],
+    ['End', '100'],
+  ]) {
+    await ruler.press(key)
+    await expect(heading).toHaveAccessibleName(grams + ' g protein')
+    await expect(amount.locator('path')).toHaveCount(grams.length)
+    expect(await positions(page)).toEqual(before)
+  }
+  const left = (await offline.boundingBox())!
+  const right = (await page.getByRole('button', { name: 'Settings' }).boundingBox())!
+  expect((await amount.boundingBox())!.x).toBeGreaterThanOrEqual(left.x + left.width)
+  expect(z.x + z.width).toBeLessThanOrEqual(right.x)
+})
+
 test('the ruler adjusts equal protein portions without changing pack amounts or order', async ({ page }) => {
   await comparison(page)
   const slider = page.getByRole('slider', { name: 'Grams of protein' })

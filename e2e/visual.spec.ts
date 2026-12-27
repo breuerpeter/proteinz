@@ -62,7 +62,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await review('settings')
     await button(page, 'Close').click()
     await page.getByRole('slider').press('PageUp')
-    await expect(page.locator('.target strong')).toHaveText('35')
+    await expect(page.getByRole('heading', { level: 1 })).toHaveAccessibleName('35 g protein')
     await context.setOffline(true)
     await page.reload()
     await expect(page.getByTitle('Ready offline')).toBeVisible()

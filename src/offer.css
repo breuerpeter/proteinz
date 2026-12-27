@@ -21,6 +21,7 @@
   height: 100svh;
 }
 .dial {
+  --needle: #daff53;
   position: relative;
   display: flex;
   flex-direction: column;
@@ -36,37 +37,33 @@
 }
 .dial .target {
   display: flex;
-  align-items: baseline;
+  flex: 1;
+  min-height: 0;
+  align-items: center;
   justify-content: center;
-  gap: 8px;
-  white-space: nowrap;
-  line-height: 1;
-  font-size: 25px;
-  font-weight: 490;
-  letter-spacing: -0.04em;
-  padding-top: 18px;
-  padding-right: 1.55em;
+  /* The artwork reserves the third digit on the left. Center a two-digit reading. */
+  margin-inline: 44px 60px;
 }
-.target strong {
-  font-size: 52px;
-  font-weight: 625;
-  line-height: 1.07;
-  letter-spacing: -0.06em;
-  width: 3ch;
-  text-align: right;
+.target svg {
+  width: 100%;
+  max-width: 326px;
+  height: auto;
 }
 .gear,
 .offline-info {
   position: absolute;
   top: calc(12px + env(safe-area-inset-top));
   width: 44px;
+  outline-offset: -3px;
   color: white;
 }
 .gear {
-  right: 6px;
+  right: 0;
+  padding-right: 12px;
 }
 .offline-info {
-  left: 6px;
+  left: 0;
+  padding-left: 12px;
 }
 .offer-actions {
   display: flex;
@@ -99,12 +96,7 @@
     height: calc(133px + env(safe-area-inset-top));
   }
   .dial .target {
-    font-size: 20px;
-    gap: 6px;
-    padding-top: 14px;
-  }
-  .target strong {
-    font-size: 42px;
+    margin-right: 52px;
   }
   .offer-actions {
     padding-inline: 10px;
