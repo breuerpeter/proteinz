@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
-import { addProduct, expectEmptyFooter, expectSoloFooter, positions } from './navigation'
+import { addProduct, expectEmptyFooter, expectSoloFooter, positions, expectSavedTarget } from './navigation'
 import { activeRow, setPrice } from './labels'
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
@@ -138,6 +138,7 @@ test('rapid target changes retain only the last choice and preserve pack guidanc
   await expect(ruler).toHaveAttribute('aria-valuenow', '89')
   await expect(activeRow(page).locator('.portion')).toContainText('890 g')
   await expect(page.locator('.pack').filter({ hasText: 'Pay up' })).toHaveText('Pay up to €1.20')
+  await expectSavedTarget(page, 89)
   await page.reload()
   await expect(ruler).toHaveAttribute('aria-valuenow', '89')
 })

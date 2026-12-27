@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test'
 import { activeRow, comparison } from './labels'
-import { positions } from './navigation'
+import { positions, expectSavedTarget } from './navigation'
 
 test('the ruler adjusts equal protein portions without changing pack amounts or order', async ({ page }) => {
   await comparison(page)
@@ -35,24 +35,7 @@ test('each key counts across consecutive target saves', async ({ page }) => {
   await page.keyboard.press('PageUp')
   await expect(ruler).toHaveAttribute('aria-valuenow', '35')
   await expect(page.getByRole('alert')).toHaveCount(0)
-  // Rendering is immediate. Check that the last transaction actually committed before ending the session.
-  await expect
-    .poll(() =>
-      page.evaluate(
-        () =>
-          new Promise<number>((resolve, reject) => {
-            const open = indexedDB.open('protein-compare')
-            open.onerror = () => reject(open.error)
-            open.onsuccess = () => {
-              const row = open.result.transaction('data').objectStore('data').get('collection')
-              open.result.close()
-              row.onerror = () => reject(row.error)
-              row.onsuccess = () => resolve(row.result.data.settings.targetGrams)
-            }
-          }),
-      ),
-    )
-    .toBe(35)
+  await expectSavedTarget(page, 35)
   await page.reload()
   await expect(ruler).toHaveAttribute('aria-valuenow', '35')
 })
@@ -81,6 +64,7 @@ test('drag, tap, cancel and keyboard keep one centered ruler independent of pric
   await expect(activeRow(page).locator('.cost')).toHaveText('€1.20')
   await expect(page.locator('.pack').filter({ hasText: '€1.20' })).toHaveCount(1)
   await expect(page.getByRole('textbox')).toHaveCount(0)
+  await expectSavedTarget(page, 20)
   await page.reload()
   await expect(ruler).toHaveAttribute('aria-valuenow', '20')
 })
