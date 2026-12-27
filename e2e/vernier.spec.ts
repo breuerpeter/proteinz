@@ -32,9 +32,29 @@ test('each key counts across consecutive target saves', async ({ page }) => {
     for (const key of keys) await page.keyboard.press(key)
     await expect(ruler).toHaveAttribute('aria-valuenow', '25')
   }
+  await page.keyboard.press('PageUp')
+  await expect(ruler).toHaveAttribute('aria-valuenow', '35')
   await expect(page.getByRole('alert')).toHaveCount(0)
+  // Rendering is immediate. Check that the last transaction actually committed before ending the session.
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          new Promise<number>((resolve, reject) => {
+            const open = indexedDB.open('protein-compare')
+            open.onerror = () => reject(open.error)
+            open.onsuccess = () => {
+              const row = open.result.transaction('data').objectStore('data').get('collection')
+              open.result.close()
+              row.onerror = () => reject(row.error)
+              row.onsuccess = () => resolve(row.result.data.settings.targetGrams)
+            }
+          }),
+      ),
+    )
+    .toBe(35)
   await page.reload()
-  await expect(ruler).toHaveAttribute('aria-valuenow', '25')
+  await expect(ruler).toHaveAttribute('aria-valuenow', '35')
 })
 
 test('drag, tap, cancel and keyboard keep one centered ruler independent of prices', async ({ page }) => {
