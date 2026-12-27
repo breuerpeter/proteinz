@@ -72,7 +72,7 @@ export function decimalText(value: number, digits?: number) {
 export function priceText(amount: number, code: Currency) {
   return decimalText(amount, places(code))
 }
-// Dividing a large integer by 100 first can drop the last cent on a ruler tick.
+// Dividing a large integer by 100 first can drop the last cent of a shelf price.
 const separator = plain.formatToParts(0.1).find((part) => part.type === 'decimal')?.value ?? '.'
 export function priceFromCents(cents: number, code: Currency) {
   if (!Number.isSafeInteger(cents) || cents < 0 || cents % priceStep(code)) return '—'

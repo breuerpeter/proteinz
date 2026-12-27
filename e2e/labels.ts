@@ -7,10 +7,28 @@ const labels: typeof import('./fixtures/catalog.json') = JSON.parse(
 )
 const click = (p: Page, name: string) => p.getByRole('button', { name, exact: true }).click()
 const field = (p: Page, name: string) => p.getByLabel(name, { exact: true })
+export const activeRow = (page: Page) => page.locator('.ranked[aria-current="true"]')
+export const shelfInput = (page: Page) => page.getByRole('textbox', { name: /^Shelf price \([A-Z]{3}\)$/ })
+
+export async function setPrice(
+  page: Page,
+  amount: string,
+  action: 'Use label' | 'Save product' | 'Save changes' = 'Use label',
+) {
+  await click(page, 'Edit label')
+  await shelfInput(page).fill(amount)
+  await click(page, action)
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+}
 
 // Enter the worked examples through the same form available to an offline shopper.
 // Sample amounts always come from the test, never a suggested price in the app.
-export async function enterPack(page: Page, name = 'Arla Skyr Natur') {
+export async function enterPack(
+  page: Page,
+  name = 'Arla Skyr Natur',
+  amount = '',
+  action: 'Use label' | 'Save product' = 'Use label',
+) {
   const product = labels.products.find((p) => p.name.includes(name))
   if (!product) throw new Error('Unknown label ' + name)
   await addProduct(page).click()
@@ -21,9 +39,11 @@ export async function enterPack(page: Page, name = 'Arla Skyr Natur') {
   await field(page, 'Usable grams').fill(String(product.grams))
   await field(page, 'Protein (g)').fill(String(product.protein))
   await field(page, 'Energy (kcal)').fill(String(product.kcal))
-  await click(page, 'Use label')
-  await expect(page.locator('.dial h1')).toHaveText(product.name)
-  await expect(field(page, 'Offer price')).toHaveValue('')
+  if (amount) await shelfInput(page).fill(amount)
+  await click(page, action)
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(activeRow(page).locator('.name')).toHaveText(product.name)
+  if (!amount) await expect(activeRow(page).locator('.shelf')).toHaveText('No price')
 }
 
 // A saved collection with three alternatives covers list scrolling, multiple scopes,
@@ -80,6 +100,5 @@ export async function comparison(page: Page) {
   })
   page.once('dialog', (d) => d.accept())
   await click(page, 'Restore backup')
-  await expect(page.locator('.dial h1')).toHaveText('Arla Skyr Natur')
-  await page.getByRole('button', { name: /Compare against ja! Skyr Natur/ }).click()
+  await expect(activeRow(page).locator('.name')).toHaveText('Arla Skyr Natur')
 }

@@ -41,11 +41,13 @@ export type Draft = {
   invalid: string[]
   editing: boolean
   changed: boolean
-  custom?: { category: Category; before: Pick<Draft, 'p' | 'fields' | 'invalid'> }
+  custom?: {
+    category: Category
+    before: Pick<Draft, 'p' | 'fields' | 'invalid'>
+  }
   copiedGrams?: number
   fromScan?: 'search' | 'scan'
   warning?: string
-  peer?: string
   example?: true
 }
 export function hasChanges(draft: Draft): boolean {
@@ -66,11 +68,16 @@ export function selectCategory(d: Draft, category: Category, create = false): Dr
   }
 }
 
-// Undo only the category change. Other fields, including a trial price, stay editable.
+// Undo only the category change. Other fields, including a new shelf price, stay editable.
 export function cancelCategory(d: Draft): Draft {
   if (!d.custom) return d
   const { before } = d.custom
-  const p = { ...d.p, category: before.p.category, basis: before.p.basis, origins: { ...d.p.origins } }
+  const p = {
+    ...d.p,
+    category: before.p.category,
+    basis: before.p.basis,
+    origins: { ...d.p.origins },
+  }
   const fields = { ...d.fields }
   const invalid = d.invalid.filter((key) => !Object.hasOwn(unknown, key))
   for (const key of qualityKeys) {
@@ -99,19 +106,8 @@ export function start(item?: Product, editing = false): Draft {
     changed: false,
   }
 }
-// Return from a label edit without normalizing an unfinished price or changing the comparison.
-export function withTrial(product: Product, draft: Draft): Draft {
-  const { priceCents, priceCurrency } = draft.p
-  return {
-    ...start(product),
-    p: { ...product, priceCents, priceCurrency },
-    price: draft.price,
-    changed: priceCents !== product.priceCents || priceCurrency !== product.priceCurrency,
-    peer: draft.peer,
-  }
-}
 
-// The first-launch comparison is a draft. Its peers never enter the stored collection.
+// The two fictional products are only available on a clean profile.
 function sample(currency: Currency, bar: boolean): Product {
   const scale = priceStep(currency)
   return {
@@ -120,35 +116,48 @@ function sample(currency: Currency, bar: boolean): Product {
     basis: 'as sold',
     priceCurrency: currency,
     ...(bar
-      ? { id: 'bar', name: 'Protein bar', grams: 50, protein: 40, kcal: 400, priceCents: 150 * scale }
-      : { id: 'yogurt', name: 'Greek yogurt', grams: 500, protein: 10, kcal: 60, priceCents: 300 * scale }),
+      ? {
+          id: 'bar',
+          name: 'Protein bar',
+          grams: 50,
+          protein: 40,
+          kcal: 400,
+          priceCents: 150 * scale,
+        }
+      : {
+          id: 'yogurt',
+          name: 'Greek yogurt',
+          grams: 500,
+          protein: 10,
+          kcal: 60,
+          priceCents: 300 * scale,
+        }),
   }
 }
-export function exampleOffer(currency: Currency = 'EUR'): Draft {
-  const draft = start(sample(currency, false))
-  return { ...draft, base: undefined, example: true, peer: 'bar' }
+export function exampleOffer(currency: Currency = 'EUR', bar = false): Draft {
+  const draft = start(sample(currency, bar))
+  return { ...draft, base: undefined, example: true }
 }
 export function exampleComparison(data: Data): Data {
-  return { ...data, products: [sample(data.settings.currency, true)], preferred: {} }
+  return {
+    ...data,
+    products: [sample(data.settings.currency, false), sample(data.settings.currency, true)],
+    preferred: {},
+  }
 }
 
-export type Action = 'prefer' | 'label' | 'price' | 'new'
+export type Action = 'prefer' | 'label' | 'new'
 export function save(data: Data, p: Product, action: Action, custom?: Category): Data {
   const old = data.products.find((o) => o.id === p.id)
   const preferred = { ...data.preferred }
-  const now = new Date().toISOString()
-  const product = !old
-    ? { ...p, priceConfirmedAt: now }
-    : action === 'price'
-      ? { ...old, priceCents: p.priceCents, priceCurrency: p.priceCurrency, priceConfirmedAt: now }
-      : action === 'label'
-        ? {
-            ...p,
-            priceCents: old.priceCents,
-            priceCurrency: old.priceCurrency,
-            priceConfirmedAt: old.priceConfirmedAt,
-          }
-        : old
+  const samePrice = old && old.priceCents === p.priceCents && old.priceCurrency === p.priceCurrency
+  const product =
+    old && action === 'prefer'
+      ? old
+      : {
+          ...p,
+          priceConfirmedAt: samePrice ? old.priceConfirmedAt : new Date().toISOString(),
+        }
   if (old && old.category !== product.category && preferred[old.category] === old.id)
     delete preferred[old.category]
   if (action === 'prefer') preferred[product.category] = p.id

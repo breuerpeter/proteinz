@@ -1,8 +1,8 @@
-.price-ruler {
+.protein-ruler {
   --needle: #daff53;
   position: relative;
-  height: 71px;
-  margin-top: clamp(11px, 1.9svh, 26px);
+  height: 66px;
+  margin-top: auto;
   width: 100%;
   flex: none;
   color: #dfe6ff;
@@ -10,37 +10,28 @@
   -webkit-user-select: none;
   -webkit-tap-highlight-color: transparent;
 }
-.price-ruler[tabindex] {
+.protein-ruler[tabindex] {
   touch-action: pan-y pinch-zoom;
   cursor: ew-resize;
 }
-.price-ruler:focus-visible {
+.protein-ruler:focus-visible {
   outline: 2px solid white;
   outline-offset: -2px;
-}
-.price-ruler[aria-hidden='true'] {
-  opacity: 0.55;
 }
 .ruler-ticks {
   position: absolute;
   inset: 0;
   pointer-events: none;
   overflow: hidden;
-  mask-image: linear-gradient(90deg, transparent, black 12%, black 88%, transparent);
-  container-type: inline-size;
 }
 .ruler-ticks i {
   position: absolute;
   bottom: 0;
   height: 15px;
-  width: 1.3px;
+  width: 1px;
   border-radius: 2px 2px 0 0;
   background: #b8c5ff99;
   transform: translateX(-50%);
-}
-.ruler-ticks .mid {
-  height: 22px;
-  background: #e6eeffae;
 }
 .ruler-ticks .major {
   width: 2px;
@@ -61,17 +52,8 @@
   letter-spacing: -0.02em;
   white-space: nowrap;
 }
-.ruler-ticks .goal {
-  width: 3px;
-  min-height: 22px;
-  color: var(--needle);
-  background: currentColor;
-}
-.ruler-ticks .goal span {
-  font-weight: 730;
-}
-.price-ruler::before,
-.price-ruler::after {
+.protein-ruler::before,
+.protein-ruler::after {
   content: '';
   position: absolute;
   left: 50%;
@@ -79,46 +61,15 @@
   background: var(--needle);
   pointer-events: none;
 }
-.price-ruler::before {
+.protein-ruler::before {
   width: 14px;
   height: 11px;
   bottom: 50px;
   clip-path: polygon(0 0, 100% 0, 50% 100%);
 }
-.price-ruler::after {
+.protein-ruler::after {
   width: 4px;
   height: 47px;
   bottom: 0;
   box-shadow: 0 0 12px #cedf5333;
-}
-@media (max-width: 899px) and (max-height: 790px) {
-  .price-ruler {
-    margin-top: 4px;
-    height: 68px;
-  }
-}
-@media (max-width: 899px) and (max-height: 667px) {
-  .price-ruler {
-    height: 64px;
-  }
-}
-@media (min-width: 900px) {
-  .price-ruler {
-    height: 101px;
-  }
-  .ruler-ticks i {
-    height: 24px;
-  }
-  .ruler-ticks .mid {
-    height: 34px;
-  }
-  .ruler-ticks .major {
-    height: 48px;
-  }
-  .price-ruler::after {
-    height: 68px;
-  }
-  .price-ruler::before {
-    bottom: 71px;
-  }
 }

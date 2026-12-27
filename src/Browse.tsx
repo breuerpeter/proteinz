@@ -1,88 +1,37 @@
+import { productSearch } from './productSearch'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Item, ItemActions } from '@/components/ui/item'
+import { Item } from '@/components/ui/item'
 import { Fragment, useEffect, useRef, useState } from 'react'
-import { ArrowRight, ChevronRight, ChevronDown, Star, X } from 'lucide-react'
+import { ArrowRight, ChevronRight, X } from 'lucide-react'
 import { packSize } from './label'
-import { type Category, type Data, type Product, type Sort } from './model'
-import { rank, metrics } from './math'
-import { money } from './money'
+import { type Data, type Product } from './model'
 import { useExchange } from './exchange'
-import { canonical, validGTIN } from './gtin'
+import { validGTIN } from './gtin'
 import { searchOff, type Hit } from './lookup'
 import './browse.css'
-import { catName, Credit, day, metric, packLabel, preferred, Preferred, SortPicker, type Write } from './ui'
+import { catName, Credit, packLabel, preferred, Preferred } from './ui'
 
 type Props = {
   trip: Product[]
-  tripCategories?: Category[]
-  activeId?: string
   data: Data
-  write: Write
-  mine: boolean
   online: boolean
   choose: (item: Product) => void
   code: (code: string) => void
-  toggle: (p: Product) => void
 }
-function normalized(s: string) {
-  return s.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '')
-}
-export default function Browse({
-  trip,
-  tripCategories = [],
-  activeId,
-  data,
-  write,
-  mine,
-  online,
-  choose,
-  code,
-  toggle,
-}: Props) {
+export default function Browse({ trip, data, online, choose, code }: Props) {
   const [query, setQuery] = useState('')
   const searchInput = useRef<HTMLInputElement>(null)
-  const [filter, setFilter] = useState('')
   const [error, setError] = useState('')
   const [hits, setHits] = useState<Hit[]>()
   const [loading, setLoading] = useState(false)
   const request = useRef<AbortController | null>(null)
   const [page, setPage] = useState(1)
-  const { settings: s } = data
   const products = [...trip, ...data.products]
   const temporary = new Set(trip.map((row) => row.id))
   const fx = useExchange()
   const text = query.trim()
-  const terms = normalized(text).split(/\s+/)
-  const empty = mine && !products.length
-  const canSearch = !mine || products.length > 1
-  // Count categories across the whole collection before search. Trip-only categories stay local.
-  const used = new Set(products.map((p) => p.category))
-  const categories = [...data.categories, ...tripCategories].filter((c) => used.has(c.id))
-  const catalog = { ...data, categories }
-  const canFilter = categories.length > 1
-  const searchMode = !mine
-  const searchLabel = mine ? 'Search my products' : 'Search products'
-  const filtered = products.filter((p) => {
-    if (canFilter && filter && String(p.category) !== filter) return false
-    if (!text) return true
-    const fields = [p.name, p.brand, p.barcode, catName(catalog, p.category), p.retailer]
-    const haystack = normalized(fields.join(' '))
-    return (
-      terms.every((t) => haystack.includes(t)) ||
-      (validGTIN(text) && canonical(p.barcode) === canonical(text))
-    )
-  })
-  function sortedProducts() {
-    if (searchMode) return filtered
-    const rows = rank(filtered, null, s.sort, s.weights, fx, s.targetGrams).map((r) => r.product)
-    const ranked = new Set(rows.map((row) => row.id))
-    return [...rows, ...filtered.filter((row) => !ranked.has(row.id))]
-  }
-  const sorted = sortedProducts()
-  const recent = sorted.filter((p) => temporary.has(p.id))
-  const shown = [...recent, ...sorted.filter((p) => !temporary.has(p.id))]
-  const setSort = (sort: Sort) => write({ ...data, settings: { ...s, sort } })
+  const shown = products.filter(productSearch(data, text))
   function clear() {
     request.current?.abort()
     setError('')
@@ -119,157 +68,87 @@ export default function Browse({
     code(value)
   }
   const isBarcode = /^\d+$/.test(text)
-  const canSubmit = searchMode && (isBarcode || text.length >= 2)
-  const metricLabel = s.sort === 'balanced' ? 'Balanced utility' : 'Per ' + s.targetGrams + ' g protein'
+  const canSubmit = isBarcode || text.length >= 2
   return (
     <div className="product-picker">
-      {canSearch && (
-        <form
-          className="search"
-          onSubmit={(event) => {
-            event.preventDefault()
-            if (!text || loading) return
-            searchInput.current?.blur()
-            if (searchMode && isBarcode) useCode(text)
-            else if (shown.length === 1 && (!canSubmit || !online)) choose(shown[0])
-            else if (canSubmit) void search(1)
+      <form
+        className="search"
+        onSubmit={(event) => {
+          event.preventDefault()
+          if (!text || loading) return
+          searchInput.current?.blur()
+          if (isBarcode) useCode(text)
+          else if (shown.length === 1 && (!canSubmit || !online)) choose(shown[0])
+          else if (canSubmit) void search(1)
+        }}
+      >
+        <Input
+          ref={searchInput}
+          autoFocus
+          aria-label="Search products"
+          type="search"
+          enterKeyHint="search"
+          autoComplete="off"
+          placeholder="Name or barcode"
+          value={query}
+          onChange={(e) => {
+            clear()
+            setQuery(e.target.value)
           }}
-        >
-          <Input
-            ref={searchInput}
-            autoFocus={searchMode}
-            aria-label={searchLabel}
-            type="search"
-            enterKeyHint="search"
-            autoComplete="off"
-            placeholder={searchMode ? 'Name or barcode' : searchLabel}
-            value={query}
-            onChange={(e) => {
+        />
+        {query && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label="Clear search"
+            onClick={() => {
               clear()
-              setQuery(e.target.value)
+              setQuery('')
+              searchInput.current?.focus()
             }}
-          />
-          {query && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              aria-label="Clear search"
-              onClick={() => {
-                clear()
-                setQuery('')
-                searchInput.current?.focus()
-              }}
-            >
-              <X size={18} />
-            </Button>
-          )}
-          {canSubmit && (isBarcode || online) && (
-            <Button
-              type="submit"
-              size="icon"
-              disabled={loading}
-              aria-label={isBarcode ? 'Use barcode' : 'Search Open Food Facts'}
-            >
-              <ArrowRight />
-            </Button>
-          )}
-        </form>
-      )}
-      {empty ? (
-        <p>
-          No products yet<small>Tap Add to get started.</small>
-        </p>
-      ) : (
-        <>
-          {!mine && shown.length > 0 && <small>Pack prices</small>}
-          {!searchMode && (
-            <>
-              <div className="picker-links">
-                {canFilter ? (
-                  <label className="picker filter">
-                    {filter ? catName(catalog, +filter) : 'All categories'}
-                    <ChevronDown size={16} />
-                    <select
-                      aria-label="Filter products"
-                      value={filter}
-                      onChange={(e) => setFilter(e.target.value)}
-                    >
-                      <option value="">All categories</option>
-                      {categories.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                ) : (
-                  <small>{metricLabel}</small>
-                )}
-                <SortPicker sort={s.sort} change={setSort} />
-              </div>
-              {canFilter && <small>{metricLabel}</small>}
-            </>
-          )}
-          {shown.map((p, index) => {
-            const isTrip = temporary.has(p.id)
-            const active = mine && p.id === activeId
-            const m = searchMode ? null : metrics(p, s.targetGrams, s.weights, fx)
-            return (
-              <Fragment key={p.id}>
-                {recent.length > 0 && index === 0 && (
-                  <>
-                    <h3>This trip</h3>
-                    {mine && <small>Clears after 24 hours of inactivity. Save to keep.</small>}
-                  </>
-                )}
-                {recent.length > 0 && index === recent.length && <h3>Saved</h3>}
-                <Item className="product-row" size="split" variant={active ? 'muted' : 'default'}>
-                  <button className="item" aria-current={active || undefined} onClick={() => choose(p)}>
-                    <span className="grow">
-                      {p.name} {!mine && <Preferred active={preferred(data, p)} />}
-                      <small>
-                        {p.brand && !p.name.includes(p.brand) ? p.brand + ' · ' : ''}
-                        {isTrip ? '' : catName(data, p.category) + ' · '}
-                        {packSize(p)}
-                      </small>
-                      {mine && (
-                        <small>
-                          {packLabel(p, fx, true)}
-                          {!isTrip && ' · ' + day(p.priceConfirmedAt)}
-                        </small>
-                      )}
-                    </span>
-                    <span className="amount">
-                      <b>{searchMode ? packLabel(p, fx) : metric(p, s, fx)}</b>
-                      {m && (s.sort !== 'cost' || Number.isFinite(m.calories)) && (
-                        <small>
-                          {s.sort === 'cost' ? Math.round(m.calories) + ' kcal' : money(m.cost, fx.currency)}
-                        </small>
-                      )}
-                    </span>
-                  </button>
-                  {mine && !isTrip && (
-                    <ItemActions>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="star"
-                        aria-label={(preferred(data, p) ? 'Unset preferred ' : 'Make preferred ') + p.name}
-                        onClick={() => toggle(p)}
-                      >
-                        <Star size={18} fill={preferred(data, p) ? 'currentColor' : 'none'} />
-                      </Button>
-                    </ItemActions>
-                  )}
-                </Item>
-              </Fragment>
-            )
-          })}
-          {products.length > 0 && !shown.length && (mine || !!text) && <p>No local matches.</p>}
-        </>
-      )}
-      {text && searchMode && (
+          >
+            <X size={18} />
+          </Button>
+        )}
+        {canSubmit && (isBarcode || online) && (
+          <Button
+            type="submit"
+            size="icon"
+            disabled={loading}
+            aria-label={isBarcode ? 'Use barcode' : 'Search Open Food Facts'}
+          >
+            <ArrowRight />
+          </Button>
+        )}
+      </form>
+      {shown.length > 0 && <small>Pack prices</small>}
+      {shown.map((p, index) => {
+        const isTrip = temporary.has(p.id)
+        return (
+          <Fragment key={p.id}>
+            {isTrip && index === 0 && <h3>This trip</h3>}
+            {!isTrip && index > 0 && temporary.has(shown[index - 1].id) && <h3>Saved</h3>}
+            <Item className="product-row" size="split">
+              <button className="item" onClick={() => choose(p)}>
+                <span className="grow">
+                  {p.name} <Preferred active={preferred(data, p)} />
+                  <small>
+                    {p.brand && !p.name.includes(p.brand) ? p.brand + ' · ' : ''}
+                    {isTrip ? '' : catName(data, p.category) + ' · '}
+                    {packSize(p)}
+                  </small>
+                </span>
+                <span className="amount">
+                  <b>{packLabel(p, fx)}</b>
+                </span>
+              </button>
+            </Item>
+          </Fragment>
+        )
+      })}
+      {products.length > 0 && !shown.length && !!text && <p>No local matches.</p>}
+      {text && (
         <section className="remote">
           {loading && <button onClick={clear}>Searching… Cancel</button>}
           {hits && (

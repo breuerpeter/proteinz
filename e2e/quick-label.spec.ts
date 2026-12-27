@@ -1,3 +1,4 @@
+import { activeRow, setPrice } from './labels'
 import { expect, test, type Page } from '@playwright/test'
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
@@ -17,10 +18,10 @@ test('one pack needs only protein and a price can be supplied later', async ({ p
   await expect(field(page, 'Servings in pack')).toHaveCount(0)
   await field(page, 'Protein (g)').fill('20')
   await button(page, 'Use label').click()
-  await expect(field(page, 'Offer price')).toHaveValue('')
-  await field(page, 'Offer price').fill('1.20')
-  await expect(page.locator('.metrics')).toContainText('€1.50')
-  await expect(page.locator('.metrics')).not.toContainText('0 kcal')
+  await expect(activeRow(page).locator('.shelf')).toHaveText('No price')
+  await setPrice(page, '1.20')
+  await expect(activeRow(page)).toContainText('€1.50')
+  await expect(activeRow(page)).not.toContainText('0 kcal')
 })
 
 test('a count is required for per-serving entry and decimal counts are allowed', async ({ page }) => {
@@ -40,7 +41,7 @@ test('a count is required for per-serving entry and decimal counts are allowed',
   expect(await price.boundingBox()).toEqual(before)
   await price.fill('1,20')
   await button(page, 'Use label').click()
-  await expect(page.locator('.metrics')).toContainText('€1.50')
+  await expect(activeRow(page)).toContainText('€1.50')
 })
 
 for (const [unit, amount, cost] of [
@@ -58,7 +59,7 @@ for (const [unit, amount, cost] of [
     await field(page, 'Shelf price (EUR)').fill('1.20')
     await button(page, 'Use label').click()
     // 2 oz = 1/8 lb = 56.69904625 g. At 40% protein 25 g costs €1.3228.
-    await expect(page.locator('.metrics')).toContainText(cost)
+    await expect(activeRow(page)).toContainText(cost)
   })
 }
 
@@ -69,11 +70,11 @@ test('Full label keeps the serving basis and partial data together', async ({ pa
   await button(page, 'Full label').click()
   await expect(page.getByRole('dialog')).toHaveCount(1)
   await expect(field(page, 'Protein (g)')).toHaveValue('10')
-  await expect(field(page, 'Offer price')).toHaveValue('1.20')
+  await expect(field(page, 'Shelf price (EUR)')).toHaveValue('1.20')
   await expect(button(page, 'Use label')).toBeDisabled()
   await field(page, 'Servings in pack').fill('2')
   await button(page, 'Use label').click()
-  await expect(page.locator('.metrics')).toContainText('€1.50')
+  await expect(activeRow(page)).toContainText('€1.50')
 })
 
 test.describe('missing region', () => {
@@ -87,23 +88,23 @@ test.describe('missing region', () => {
     await expect(button(page, 'Use label')).toBeDisabled()
     await price.fill('100')
     await button(page, 'Use label').click()
-    await expect(page.locator('.metrics')).toContainText('¥125')
+    await expect(activeRow(page)).toContainText('¥125')
   })
 })
 
 test.describe('unsupported region', () => {
   test.use({ locale: 'es-AR' })
-  test('an unpriced pack keeps an accessible currency choice on the dial', async ({ page }) => {
+  test('an unpriced pack keeps an accessible currency choice in Edit', async ({ page }) => {
     await field(page, 'Protein (g)').fill('20')
     await button(page, 'Use label').click()
+    await button(page, 'Edit label').click()
     const picker = field(page, 'Currency')
-    const ink = await page.locator('body').evaluate((node) => getComputedStyle(node).color)
-    await expect(picker).toHaveCSS('color', ink)
-    await expect(field(page, 'Offer price')).toBeDisabled()
+    await expect(picker).toBeVisible()
+    await expect(page.getByRole('textbox', { name: /Shelf price/ })).toHaveCount(0)
     await picker.selectOption('EUR')
-    await field(page, 'Offer price').fill('1.2')
-    await field(page, 'Offer price').blur()
-    await expect(field(page, 'Offer price')).toHaveValue('1,20')
-    await expect(page.locator('.metrics')).toContainText('€1,50')
+    await field(page, 'Shelf price (EUR)').fill('1.2')
+    await button(page, 'Use label').click()
+    await expect(activeRow(page).locator('.shelf')).toHaveText('€1,20')
+    await expect(activeRow(page)).toContainText('€1,50')
   })
 })

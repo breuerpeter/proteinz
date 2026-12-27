@@ -1,3 +1,4 @@
+import { activeRow, shelfInput } from './labels'
 import { test, expect, type Page } from '@playwright/test'
 import { addProduct } from './navigation'
 
@@ -107,7 +108,9 @@ test('switching from Add to search or manual entry releases the active camera', 
   await expect.poll(() => trackState(page)).toBe('live')
 })
 
-test('one unknown scan releases the camera, looks up the code once and focuses price', async ({ page }) => {
+test('one unknown scan releases the camera, looks up the code once and leaves the keyboard closed', async ({
+  page,
+}) => {
   const requests: unknown[] = []
   await page.route('**/api/off/*', (route) => {
     requests.push(route.request().postDataJSON())
@@ -126,10 +129,9 @@ test('one unknown scan releases the camera, looks up the code once and focuses p
   await camera(page, '', true)
   await page.goto('/')
   await scan(page)
-  await expect(page.getByRole('heading', { name: 'Scanned Skyr' })).toBeVisible()
-  const price = page.getByLabel('Offer price', { exact: true })
-  await expect(price).toBeFocused()
-  await expect(price).toHaveValue('')
+  await expect(activeRow(page).locator('.name')).toHaveText('Scanned Skyr')
+  await expect(activeRow(page).locator('.shelf')).toHaveText('No price')
+  await expect(page.locator('input:focus')).toHaveCount(0)
   expect(requests).toEqual([{ code: '96385074' }])
   expect(await trackState(page)).toBe('ended')
 })
@@ -169,16 +171,17 @@ test('rescan a saved UPC-A on an offline cold launch', async ({ page, context })
   await page.getByLabel('Usable grams').fill('450')
   await page.getByLabel('Protein (g)', { exact: true }).fill('11')
   await page.getByLabel('Energy (kcal)').fill('63')
-  await page.getByLabel('Offer price', { exact: true }).fill('1.10')
+  await shelfInput(page).fill('1.10')
   await page.getByRole('button', { name: 'Save product', exact: true }).click()
-  await expect(page.locator('.price-caption')).toHaveText('Saved')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(activeRow(page).locator('.shelf')).toHaveText('€1.10')
   await page.close()
   const cold = await context.newPage()
   await camera(cold, codes['034000470693'])
   await cold.goto('/')
   await scan(cold)
   await expect(cold.getByRole('dialog', { name: 'Add product' })).toHaveCount(0)
-  await expect(cold.getByRole('heading', { name: 'Store Skyr' })).toBeVisible()
-  await expect(cold.getByLabel('Offer price', { exact: true })).toHaveValue('1.10')
+  await expect(activeRow(cold).locator('.name')).toHaveText('Store Skyr')
+  await expect(activeRow(cold).locator('.shelf')).toHaveText('€1.10')
   await expect.poll(() => trackState(cold)).toBe('ended')
 })

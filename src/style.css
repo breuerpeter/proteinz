@@ -216,23 +216,6 @@ button:active:not(:disabled) {
   margin: 0;
   height: 100%;
 }
-.target,
-.filter {
-  gap: 7px;
-  background: var(--paper);
-  padding: 0 12px;
-  border: 1px solid var(--line);
-  border-radius: 11px;
-  color: var(--ink);
-  font-weight: 550;
-}
-.target svg:first-child {
-  color: var(--primary);
-}
-.filter {
-  max-width: 100%;
-  margin-bottom: 12px;
-}
 .line,
 .wrap {
   display: flex;

@@ -1,4 +1,4 @@
-import { enterPack } from './labels'
+import { enterPack, activeRow } from './labels'
 import { expect, test, type Page } from '@playwright/test'
 import { expectUncovered, openSearch } from './navigation'
 
@@ -58,6 +58,39 @@ test('an invalid protein value stays highlighted after focus leaves it', async (
   expect(await border()).not.toBe(normal)
 })
 
+function contrast(el: Element) {
+  function luminance(rgb: string) {
+    const [r, g, b] = rgb
+      .match(/\d+/g)!
+      .map(Number)
+      .map((channel) => {
+        const c = channel / 255
+        return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+      })
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+  }
+  const { color, backgroundColor } = getComputedStyle(el)
+  const fg = luminance(color)
+  const bg = luminance(backgroundColor)
+  return (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05)
+}
+
+test('signed cost and calorie badges are readable on both sides of the comparison', async ({ page }) => {
+  const other = page.locator('.ranked[aria-current=false]')
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme })
+    for (const direction of ['more', 'less']) {
+      for (const field of ['.delta', '.difference']) {
+        const badge = other.locator(field)
+        await expect(badge).toHaveAttribute('data-dir', direction)
+        await expect(badge).toHaveText(direction === 'more' ? /^\+/ : /^−/)
+        expect(await badge.evaluate(contrast)).toBeGreaterThanOrEqual(4.5)
+      }
+      await other.click()
+    }
+  }
+})
+
 test('Restore backup has readable label contrast in both themes', async ({ page }) => {
   await button(page, 'Settings').click()
   const download = page.waitForEvent('download')
@@ -67,22 +100,7 @@ test('Restore backup has readable label contrast in both themes', async ({ page 
   await expect(restore).toBeEnabled()
   for (const colorScheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme })
-    const ratio = await restore.evaluate((el) => {
-      function luminance(rgb: string) {
-        const [r, g, b] = rgb
-          .match(/\d+/g)!
-          .map(Number)
-          .map((channel) => {
-            const c = channel / 255
-            return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
-          })
-        return 0.2126 * r + 0.7152 * g + 0.0722 * b
-      }
-      const { color, backgroundColor } = getComputedStyle(el)
-      const fg = luminance(color)
-      const bg = luminance(backgroundColor)
-      return (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05)
-    })
+    const ratio = await restore.evaluate(contrast)
     expect.soft(ratio, colorScheme).toBeGreaterThanOrEqual(4.5)
     await page.getByLabel('Choose backup').focus()
     await page.keyboard.press('Tab')
@@ -146,7 +164,7 @@ test('Settings keeps the heading close to its explanation and backup buttons equ
 
 test('the comparison table separates values and leaves space above its note', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 740 })
-  await page.locator('.answer').click()
+  await activeRow(page).click()
   const table = page.getByRole('table')
   await expect(table).toBeVisible()
   const cell = table.getByRole('cell').first()

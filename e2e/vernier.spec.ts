@@ -1,404 +1,105 @@
-import { comparison, enterPack } from './labels'
-import { discard, expectEmptyFooter, expectSoloFooter } from './navigation'
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect } from '@playwright/test'
+import { activeRow, comparison } from './labels'
+import { positions } from './navigation'
 
-const action = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
-const amount = (page: Page) => page.getByLabel('Offer price', { exact: true })
-const ruler = (page: Page) => page.getByRole('slider', { name: 'Adjust offer price' })
+test('the ruler adjusts equal protein portions without changing pack amounts or order', async ({ page }) => {
+  await comparison(page)
+  const slider = page.getByRole('slider', { name: 'Grams of protein' })
+  await expect(slider).toHaveAttribute('aria-valuenow', '25')
+  const rows = page.locator('.ranked')
+  const arla = activeRow(page)
+  const ja = rows.filter({ hasText: 'ja! Skyr Natur' })
+  await expect(arla.locator('.cost')).toHaveText('€0.56')
+  await expect(ja.locator('.delta')).toHaveText('+€0.05')
+  await expect(ja.locator('.pack')).toContainText('€1.17')
+  await expect(ja.locator('.difference')).toHaveText('+10')
+  const before = await positions(page)
+  await slider.press('ArrowRight')
+  await expect(slider).toHaveAttribute('aria-valuenow', '26')
+  await expect(arla.locator('.cost')).toHaveText('€0.58')
+  await expect(arla.locator('.shelf')).toHaveText('€1.10')
+  await expect(ja.locator('.pack')).toContainText('€1.17')
+  expect(await positions(page)).toEqual(before)
+})
 
-async function offer(page: Page, name = 'Arla Skyr Natur') {
-  await enterPack(page, name)
-  await expect(amount(page)).toBeFocused()
+test('drag, tap, cancel and keyboard keep one centered ruler independent of prices', async ({ page }) => {
+  await page.goto('/')
+  const ruler = page.getByRole('slider', { name: 'Grams of protein' })
+  const box = (await ruler.boundingBox())!
+  const center = box.x + box.width / 2
+  const y = box.y + box.height / 2
+  await page.mouse.click(center + box.width * 0.19, y)
+  await expect(ruler).toHaveAttribute('aria-valuenow', '30')
+  await page.mouse.move(center, y)
+  await page.mouse.down()
+  await page.mouse.move(center - box.width * 0.38, y, { steps: 10 })
+  await expect(ruler).toHaveAttribute('aria-valuenow', '40')
+  await expect(activeRow(page).locator('.cost')).toHaveText('€2.40')
+  await ruler.dispatchEvent('pointercancel', { pointerId: 1 })
+  await page.mouse.up()
+  await expect(ruler).toHaveAttribute('aria-valuenow', '30')
+  await page.mouse.move(center, y)
+  await page.mouse.down()
+  await page.mouse.move(center + box.width * 0.38, y, { steps: 10 })
+  await page.mouse.up()
+  await expect(ruler).toHaveAttribute('aria-valuenow', '20')
+  await expect(activeRow(page).locator('.cost')).toHaveText('€1.20')
+  await expect(page.locator('.pack').filter({ hasText: '€1.20' })).toHaveCount(1)
+  await expect(page.getByRole('textbox')).toHaveCount(0)
+  await page.reload()
+  await expect(ruler).toHaveAttribute('aria-valuenow', '20')
+})
+
+for (const colorScheme of ['light', 'dark'] as const) {
+  test('stable product and target geometry in ' + colorScheme, async ({ page }) => {
+    test.setTimeout(65000)
+    await page.emulateMedia({ colorScheme })
+    await comparison(page)
+    await page.evaluate(() => document.fonts.ready)
+    const ruler = page.getByRole('slider', { name: 'Grams of protein' })
+    const rows = page.locator('.ranked')
+    await expect(rows).toHaveCount(4)
+    for (const [width, height] of [
+      [320, 740],
+      [390, 844],
+      [430, 932],
+      [768, 1024],
+      [1440, 1050],
+    ]) {
+      await page.setViewportSize({ width, height })
+      const before = await positions(page)
+      const packs = await page.locator('.pack').allTextContents()
+      const where = () => positions(page)
+      for (const key of ['Home', 'PageUp', 'End', 'ArrowLeft']) {
+        await ruler.press(key)
+        expect(await where(), width + ' ' + key).toEqual(before)
+        expect(await page.locator('.pack').allTextContents()).toEqual(packs)
+      }
+      for (const index of [0, 2, 3, 1]) {
+        const next = rows.nth(index)
+        if ((await next.getAttribute('aria-current')) === 'true') continue
+        await next.click()
+        await expect(next).toHaveAttribute('aria-current', 'true')
+        expect(await where(), width + ' row ' + index).toEqual(before)
+        await expect(page.locator('input:focus,dialog[open]')).toHaveCount(0)
+        await expect(next.locator('.delta,.difference,.pack')).toHaveText(['', '', ''])
+      }
+    }
+  })
 }
 
-test('Settings sits top right and My Products and Add anchor the thumb row', async ({ page }) => {
-  await page.goto('/')
-  await expect(page).toHaveTitle('proteinz')
-  await expect(page.locator('header button, .brand, img[src="/mark.svg"]')).toHaveCount(0)
-  await expect(page.locator('link[rel=icon][type="image/svg+xml"]')).toHaveAttribute('href', '/mark.svg')
-  await offer(page, 'ja! Skyr Natur')
-  await expectSoloFooter(page)
-  await offer(page)
-  await amount(page).fill('1.10')
-  await expect(page.locator('body')).not.toContainText('proteinz')
-  await expect(
-    page.getByRole('button', { name: /one cent|add a cent|subtract a cent|^[+−-]$/i }),
-  ).toHaveCount(0)
-  const nav = page.getByRole('navigation')
-  const gear = action(page, 'Settings')
-  await expect(page.locator('.dial').getByRole('button', { name: 'Settings' })).toHaveCount(1)
-  await expect(nav.getByRole('button').first()).toHaveText('My Products')
-  await expect(nav.getByRole('button').last()).toHaveAccessibleName('Add product')
-  for (const width of [320, 366, 390, 430]) {
-    await page.setViewportSize({ width, height: 740 })
-    const rects = await nav
-      .locator('button')
-      .evaluateAll((nodes) => nodes.map((el) => el.getBoundingClientRect().toJSON()))
-    expect(rects).toHaveLength(4)
-    const settings = (await gear.boundingBox())!
-    const name = (await page.getByRole('heading', { level: 1 }).boundingBox())!
-    expect(settings.width).toBeGreaterThanOrEqual(44)
-    expect(settings.height).toBeGreaterThanOrEqual(44)
-    expect(settings.y).toBeLessThanOrEqual(name.y)
-    expect(settings.x).toBeGreaterThanOrEqual(name.x + name.width)
-    expect(settings.x + settings.width).toBeLessThanOrEqual(width)
-    for (const r of rects) {
-      expect(r.width).toBeGreaterThanOrEqual(44)
-      expect(r.height).toBeGreaterThanOrEqual(44)
-      expect(r.y).toBeGreaterThan(630)
-      expect(r.bottom).toBeLessThanOrEqual(740)
-      expect(r.x).toBeGreaterThanOrEqual(0)
-      expect(r.right).toBeLessThanOrEqual(width)
-    }
-  }
-  await expect(nav.getByRole('button').first()).toHaveAccessibleName('My Products')
-  await expect(action(page, 'Save product')).toHaveText('Save')
-  await expect(action(page, 'Reset price')).toHaveCount(0)
-  await action(page, 'Settings').click()
-  await action(page, 'Close').click()
-  await action(page, 'My Products').click()
-  await action(page, 'Close').click()
-  await expect(amount(page)).toHaveValue('1.10')
-  await action(page, 'Add product').click()
-  await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click()
-  await expect(amount(page)).toHaveValue('1.10')
-})
-
-test('drag, tap and keyboard step through the full cost tie without saving', async ({ page }) => {
-  await page.goto('/')
-  await offer(page, 'ja! Skyr Natur')
-  await amount(page).fill('1.29')
-  await action(page, 'Save product').click()
-  await expect(page.locator('.price-caption')).toHaveText('Saved')
-  await offer(page)
-  await expect(amount(page)).toHaveValue('')
-  await expect(action(page, 'Save product')).toHaveCount(0)
-  await amount(page).fill('1.10')
-  const scale = ruler(page)
-  await expect(scale).toHaveAttribute('aria-valuetext', '€1.10')
-  const rect = (await scale.boundingBox())!
-  const x = rect.x + rect.width / 2
-  const y = rect.y + rect.height * 0.8
-  await page.mouse.move(x, y)
-  await page.mouse.down()
-  await page.mouse.move(x - (rect.width * 10) / 44, y, { steps: 5 })
-  await page.mouse.up()
-  await expect(amount(page)).toHaveValue('1.20')
-  await expect(page.locator('.metrics')).toContainText('€0.61')
-  await expect(page.locator('.verdict')).toHaveText('Same cost')
-  await scale.press('ArrowRight')
-  await expect(amount(page)).toHaveValue('1.21')
-  await expect(page.locator('.metrics')).toContainText('€0.61')
-  await expect(page.locator('.verdict')).toHaveText('Same cost')
-  await scale.press('ArrowRight')
-  await scale.press('ArrowRight')
-  await expect(amount(page)).toHaveValue('1.23')
-  await expect(page.locator('.verdict')).toHaveText('€0.01 more')
-  await expect(page.locator('.metrics')).toContainText('€0.62')
-  await page.mouse.click(x - (rect.width * 3) / 44, y)
-  await expect(amount(page)).toHaveValue('1.20')
-  await expect(page.getByLabel('Rank by')).toHaveCount(0)
-  await expect(page.locator('.ranked, .scoreboard')).toHaveCount(0)
-  await expect(page.locator('.verdict')).toHaveText('Same cost')
-  await expect(page.getByRole('dialog')).toHaveCount(0)
-  await discard(page)
-  await expectSoloFooter(page)
-  await expect(page.locator('.dial h1')).toHaveText('ja! Skyr Natur')
-  await expect(amount(page)).toHaveValue('1.29')
-  await expect(page.locator('.price-caption')).toHaveText('Saved')
-})
-
-test('scanning from an offer protects unsaved entries and can open a different label', async ({
-  page,
-  context,
-}) => {
+test('offline info and Settings leave the ruler and rows still', async ({ page, context }) => {
   await page.goto('/')
   await expect(page.getByTitle('Ready offline')).toBeVisible()
+  const before = await positions(page)
   await context.setOffline(true)
-  await offer(page)
-  await amount(page).fill('1.10')
-  await action(page, 'Save product').click()
-  await expect(page.locator('.price-caption')).toHaveText('Saved')
-  await amount(page).fill('1.99')
-  for (const replace of [false, true]) {
-    await action(page, 'Add product').click()
-    await action(page, 'Scan barcode').click()
-    await page.getByLabel('Barcode', { exact: true }).fill('96385074')
-    page.once('dialog', (d) => (replace ? d.accept() : d.dismiss()))
-    await action(page, 'Use barcode').click()
-    if (!replace) await expect(amount(page)).toHaveValue('1.99')
-  }
-  await expect(page.getByLabel('Protein on the label')).toBeVisible()
-  await action(page, 'Full label').click()
-  await expect(page.getByLabel('Barcode', { exact: true })).toHaveValue('96385074')
-  await expect(amount(page)).toHaveValue('')
-})
-test('the break-even price stays read-only before entry, after save and during a trial', async ({ page }) => {
-  await page.goto('/')
-  await offer(page, 'ja! Skyr Natur')
-  await amount(page).fill('1.29')
-  await action(page, 'Save product').click()
-  await expect(page.locator('.price-caption')).toHaveText('Saved')
-  await offer(page)
-  // Feedback for the previous save cannot imply this new pack was also saved.
-  expect(await page.locator('.save-feedback').count()).toBe(0)
-  await expect(amount(page)).toHaveValue('')
-  await expect(page.locator('.against')).toContainText('ja! Skyr Natur')
-  await expect(page.locator('.verdict')).toContainText('Pay up to €1.20')
-  await expect(page.getByRole('button', { name: /Try .*price|Try .*per pack/ })).toHaveCount(0)
-  await page.locator('.answer').click()
-  await expect(page.getByRole('dialog', { name: 'Head to head' })).toBeVisible()
-  await action(page, 'Close').click()
-  await expect(amount(page)).toHaveValue('')
-  await amount(page).fill('1.18')
-  await expect(page.locator('.verdict')).toHaveText('€0.01 cheaper')
-  await action(page, 'Save product').click()
-  await expect(page.locator('.price-caption')).toHaveText('Saved')
-  await expect(ruler(page)).not.toHaveAttribute('aria-disabled', 'true')
-  await ruler(page).press('ArrowRight')
-  await expect(page.locator('.win')).toContainText('€1.20')
-  await page.locator('.win').click()
-  await expect(amount(page)).toHaveValue('1.19')
-  await action(page, 'Reset price').click()
-  await expect(page.locator('.price-caption')).toHaveText('Saved')
-  await action(page, 'My Products').click()
-  await expect(page.locator('.product-row').filter({ hasText: 'Arla Skyr Natur' })).toContainText('€1.18')
-  await expect(page.locator('.product-row').filter({ hasText: 'ja! Skyr Natur' })).toContainText('€1.29')
-})
-
-test('matches the original Vernier dial on phone and the equal desktop panels', async ({ page }) => {
-  await page.goto('/')
-  await offer(page)
-  await page.evaluate(() => document.fonts.ready)
-  const caption = page.locator('.price-caption')
-  await expect(caption).toHaveText('Enter shelf price')
-  await expect(page.locator('.solo-insight p')).toHaveText(
-    'Enter shelf price or add a pack with a known price.',
-  )
-  await expectSoloFooter(page)
-  const height = await caption.evaluate((el) => el.getBoundingClientRect().height)
-  await amount(page).fill('1.10')
-  await amount(page).blur()
-  await expect(caption).toHaveText('This trip')
-  expect(await caption.evaluate((el) => el.getBoundingClientRect().height)).toBe(height)
-  await expect(page.locator('.product-title')).toContainText('450 g pack · 11 g protein, 63 kcal / 100 g')
-  await expect(page.locator('.offer-summary')).not.toContainText('Discard offer')
-  await expect(page.locator('.price-ruler')).toHaveCSS('height', '71px')
-  expect((await page.locator('.result-unit').boundingBox())!.height).toBeCloseTo(844 * 0.073, 1)
-  await expect(page.locator('.offer-actions button').first()).toHaveCSS('height', '54px')
-  await page.setViewportSize({ width: 1440, height: 900 })
-  await expect(page.locator('.offer-grid')).toHaveCSS('width', '1030px')
-  await expect(page.locator('.dial')).toHaveCSS('width', '515px')
-  await expect(page.locator('.price-ruler')).toHaveCSS('height', '101px')
-  await expect(amount(page)).toHaveCSS('font-size', '105px')
-  await expectSoloFooter(page)
-  await offer(page, 'ja! Skyr Natur')
-  await action(page, 'My Products').click()
-  await expect(page.getByRole('dialog', { name: 'My Products' })).toBeVisible()
-  await expect(page.locator('.dial')).toBeVisible()
-  await page.locator('.product-row .item').filter({ hasText: 'Arla Skyr Natur' }).click()
-  await expect(amount(page)).toHaveValue('1.10')
-})
-
-test('opens the working example without seeding My Products, then reopens the last saved selection', async ({
-  page,
-}) => {
-  await page.goto('/')
-  const hint = 'Example'
-  await expect(page.locator('.price-caption')).toHaveText(hint)
-  await expect(amount(page)).toHaveAccessibleDescription(hint)
-  await expect(action(page, 'Edit label')).toHaveCount(0)
-  await expect(action(page, 'Make preferred')).toHaveCount(0)
-  await expect(amount(page)).toHaveValue('3.00')
-  await expect(amount(page)).not.toBeFocused()
-  await expect(page.locator('.verdict')).toHaveText('€0.38 cheaper')
-  await expect(page.locator('.against')).toContainText('Protein bar')
-  await ruler(page).press('ArrowRight')
-  await expectEmptyFooter(page)
-  await action(page, 'Add first product').click()
-  await action(page, 'Close').click()
-  await expect(amount(page)).toHaveValue('3.01')
-  await enterPack(page)
-  await amount(page).fill('1.11')
-  await action(page, 'Save product').click()
-  await expect(page.locator('.price-caption')).toHaveText('Saved')
-  await expectSoloFooter(page)
-  await expect(page.locator('.ranked')).toHaveCount(0)
-  await enterPack(page, 'ja! Skyr Natur')
-  await amount(page).fill('1.29')
-  await action(page, 'Make preferred').click()
-  await expect(page.locator('.price-caption')).toHaveText('Saved')
-  await page.reload()
-  await expect(amount(page)).toHaveValue('1.29')
-  await expect(page.locator('.price-caption')).toHaveText('Saved')
-  await action(page, 'My Products').click()
-  await page.locator('.product-row .item').filter({ hasText: 'Arla' }).click()
-  await amount(page).fill('2.77')
-  await page.reload()
-  await expect(amount(page)).toHaveValue('1.11')
-  await expect(page.getByRole('heading', { name: 'Arla Skyr Natur' })).toBeVisible()
-  await expect(page.locator('.ranked')).toHaveCount(1)
-})
-
-test('editing a label opens a sheet over the dial and preserves the offer price', async ({ page }) => {
-  await page.goto('/')
-  await offer(page)
-  await amount(page).fill('1.10')
-  await action(page, 'Edit label').click()
-  const sheet = page.getByRole('dialog', { name: 'Edit label' })
-  await expect(sheet).toBeVisible()
-  await expect(page.locator('.dial')).toBeVisible()
-  await sheet.getByLabel('Name', { exact: true }).fill('My skyr')
-  await sheet.getByLabel('Energy (kcal)', { exact: true }).fill('63.125')
-  await expect(action(page, 'Use label')).toBeVisible()
-  await action(page, 'Use label').click()
-  await expect(page.getByRole('heading', { name: 'My skyr' })).toBeVisible()
-  await expect(page.locator('.product-title')).toContainText('63.125 kcal / 100 g')
-  await expect(amount(page)).toHaveValue('1.10')
-})
-
-test('starting with a usual product leaves the unedited demo behind', async ({ page }) => {
-  await page.goto('/')
-  await enterPack(page, 'ja! Skyr Natur')
-  await amount(page).fill('1.29')
-  await action(page, 'Save product').click()
-  await expectSoloFooter(page)
-  await expect(amount(page)).toHaveValue('1.29')
-  await expect(page.locator('.price-caption')).toHaveText('Saved')
-  await expect(page.locator('.product-title')).toContainText('ja! Skyr Natur')
-})
-
-test('offline icon stays on the dial and a missing conversion cannot save an invisible price', async ({
-  page,
-  context,
-}) => {
-  await page.goto('/')
-  await expect(page.getByTitle('Ready offline')).toBeVisible()
-  await context.setOffline(true)
-  await expect(page.locator('.dial').getByRole('button', { name: 'Offline' })).toBeVisible()
-  await expect(action(page, 'Add first product')).toBeInViewport({ ratio: 1 })
-  await enterPack(page)
-  await page.getByLabel('Offer price', { exact: true }).fill('1.10')
-  await action(page, 'Settings').click()
-  await page.getByLabel('Currency').selectOption('USD')
-  await action(page, 'Close').click()
-  await expect(amount(page)).toHaveValue('')
-  await expect(action(page, 'Save product')).toBeDisabled()
-  await amount(page).fill('2.25')
-  await expect(action(page, 'Save product')).toBeEnabled()
-})
-
-test('a saved price and a trial offer share one uppercase caption and keep the date in My Products', async ({
-  page,
-}) => {
-  await page.goto('/')
-  await offer(page)
-  await offer(page, 'ja! Skyr Natur')
-  await amount(page).fill('1.29')
-  await action(page, 'Make preferred').click()
-  await expect(page.locator('.price-caption')).toHaveText('Saved')
-  const caption = page.locator('.price-caption')
-  await expect(caption).toHaveText('Saved')
-  await expect(amount(page)).toHaveAccessibleDescription('Saved')
-  await amount(page).fill('0.99')
-  await expect(amount(page)).toHaveAccessibleDescription('From €1.29')
-  await expect(caption).toHaveText('From €1.29')
-  await expect(caption.locator('label')).toHaveCSS('text-transform', 'uppercase')
-  await action(page, 'My Products').click()
-  await expect(page.locator('.product-row').filter({ hasText: 'ja! Skyr Natur' })).toContainText(
-    /\d{1,2} [A-Z][a-z]+ \d{4}/,
-  )
-  await action(page, 'Close').click()
-  await amount(page).fill('1.49')
-  await expect(caption).toHaveText('From €1.29')
-  await action(page, 'Reset price').click()
-  await expect(caption).toHaveText('Saved')
-  await expect(amount(page)).toHaveValue('1.29')
-})
-
-test('dial color follows the equal-protein cost gap and the selected comparison', async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: 'reduce' })
-  await comparison(page)
-  const dial = page.locator('.dial')
-  const grid = page.locator('.offer-grid')
-  const depth = () => dial.evaluate((el) => Number(getComputedStyle(el, '::before').opacity))
-  const duration = () => grid.evaluate((el) => parseFloat(getComputedStyle(el).transitionDuration))
-  const base = () => dial.evaluate((el) => getComputedStyle(el).backgroundImage)
-  expect(await duration()).toBe(0)
-  await amount(page).fill('0.80')
-  expect(await depth()).toBe(1)
-  const cheaper = await base()
-  await amount(page).fill('1.10')
-  // An 8.7% saving uses about 35% of the teal shading range.
-  expect(await depth()).toBeCloseTo(0.348, 2)
-  await amount(page).fill('1.18')
-  expect(await base()).toBe(cheaper)
-  expect(await depth()).toBeGreaterThan(0)
-  expect(await depth()).toBeLessThan(0.15)
-  const lastDepth = await depth()
-  await ruler(page).press('ArrowRight')
-  expect(await base()).toBe(cheaper)
-  expect(await depth()).toBe(lastDepth)
-  await amount(page).fill('1.23')
-  const dearer = await base()
-  expect(dearer).not.toBe(cheaper)
-  expect(await depth()).toBeGreaterThan(0)
-  expect(await depth()).toBeLessThan(0.15)
-  await amount(page).fill('1.80')
-  expect(await base()).toBe(dearer)
-  expect(await depth()).toBe(1)
-  await amount(page).fill('')
-  expect(await base()).not.toBe(cheaper)
-  expect(await base()).not.toBe(dearer)
-  expect(await depth()).toBe(0)
-  await amount(page).fill('1.10')
-  await page.getByRole('button', { name: /Compare against .*Speisequark/ }).click()
-  await expect(page.getByRole('dialog')).toHaveCount(0)
-  expect(await base()).toBe(dearer)
-  await page.emulateMedia({ reducedMotion: 'no-preference' })
-  expect(await duration()).toBeGreaterThan(0)
-  await amount(page).fill('0.65')
-  expect(await base()).toBe(cheaper)
-  await expect.poll(depth).toBe(1)
-})
-
-test('crossing the tie switches the dial and arrow hue immediately even during motion', async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: 'no-preference' })
-  await comparison(page)
-  const readColors = () =>
-    page.evaluate(() => {
-      const dial = document.querySelector('.dial')!
-      const arrow = document.querySelector('.verdict svg')!
-      const ctx = document.createElement('canvas').getContext('2d')!
-      ctx.fillStyle = getComputedStyle(arrow).color
-      ctx.fillRect(0, 0, 1, 1)
-      const [red, green, blue] = ctx.getImageData(0, 0, 1, 1).data
-      return { base: getComputedStyle(dial).backgroundImage, red, green, blue }
-    })
-  await amount(page).fill('1.18')
-  const cheap = await readColors()
-  expect(cheap.green).toBeGreaterThan(cheap.red + 50)
-  const ties = ['1.19', '1.20', '1.21', '1.22']
-  for (const amountInTie of ties) {
-    await amount(page).fill(amountInTie)
-    await expect(page.locator('.verdict')).toHaveText('Same cost')
-    const tie = await readColors()
-    expect(tie.green).toBeGreaterThan(tie.red + 50)
-    expect(tie.base).toBe(cheap.base)
-  }
-  await amount(page).fill('1.23')
-  const more = await readColors()
-  expect(more.red).toBeGreaterThan(more.blue + 45)
-  expect(more.base).not.toBe(cheap.base)
-  for (const amountInTie of ties.reverse()) {
-    await amount(page).fill(amountInTie)
-    await expect(page.locator('.verdict')).toHaveText('Same cost')
-    const tie = await readColors()
-    expect(tie.red).toBeGreaterThan(tie.blue + 45)
-    expect(tie.base).toBe(more.base)
-  }
-  await amount(page).fill('1.18')
-  const back = await readColors()
-  expect(back.green).toBeGreaterThan(back.red + 50)
-  expect(back.base).toBe(cheap.base)
+  const offline = page.getByRole('button', { name: 'Offline', exact: true })
+  const gear = page.getByRole('button', { name: 'Settings' })
+  await expect(offline).toBeVisible()
+  expect((await offline.boundingBox())!.x).toBeLessThan(30)
+  expect((await gear.boundingBox())!.x).toBeGreaterThan(310)
+  await offline.click()
+  await expect(page.getByRole('dialog')).toContainText('Online lookup needs a connection')
+  await page.getByRole('button', { name: 'Close', exact: true }).click()
+  expect(await positions(page)).toEqual(before)
 })

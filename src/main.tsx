@@ -1,10 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { moneyFromCents } from './money'
-import { Sheet } from './ui'
 import { resume, useTrip } from './trip'
 import { other, blank, fresh, type Product, type Data } from './model'
-import { ConflictError, commit, load, validate } from './storage'
+import { ConflictError, commit, load, sourceUrl, validate } from './storage'
 import {
   changeCategory,
   exampleOffer,
@@ -12,14 +10,12 @@ import {
   hasChanges,
   save,
   start,
-  withTrial,
   type Action,
   type Draft,
 } from './draft'
 import { lookupOff } from './lookup'
 import { useOffline } from './offline'
 import { ExchangeContext, useRates } from './exchange'
-import Browse from './Browse'
 import Settings from './Settings'
 import Offer, { type AddMode } from './Offer'
 import './style.css'
@@ -40,7 +36,6 @@ function App() {
   const [temporary, setTemporary] = useState(false)
   const [error, setError] = useState('')
   const [conflict, setConflict] = useState(false)
-  const [mine, setMine] = useState(false)
   const [adding, setAdding] = useState<AddMode>()
   const trip = useTrip()
   const [selected, setSelected] = useState(() => lastSelection(trip.items.map((row) => row.p)))
@@ -59,12 +54,9 @@ function App() {
     }
   }
   const [capture, setCapture] = useState<Draft>()
-  const [fullLabel, setFullLabel] = useState(false)
   const quickDirty = useRef(false)
   const [settings, setSettings] = useState(false)
-  const [selection, setSelection] = useState(0)
   const [active, setDraft] = useState<Draft>()
-  const beforeAdd = useRef<Draft | undefined>(undefined)
   const [feedback, setFeedback] = useState('')
   useEffect(() => {
     if (!feedback) return
@@ -83,16 +75,15 @@ function App() {
     if (recent) return resume(recent)
     if (saved?.length) return start(saved.at(-1))
     if (trips.length) return resume(trips.at(-1)!)
-    return exampleOffer(store?.data.settings.currency)
+    return exampleOffer(store?.data.settings.currency, selected === 'bar')
   }, [store?.data.products, selected, trips, store?.data.settings.currency])
   const draft = active ?? home
-  const browsing = mine || !!adding
   const [online, setOnline] = useState(navigator.onLine)
   const [loading, setLoading] = useState(false)
   const request = useRef<AbortController | null>(null)
   const writing = useRef(false)
   const [pendingTarget, setTarget] = useState<number>()
-  // A picker can outpace IndexedDB. Apply only the latest choice to the latest committed data.
+  // Ruler key repeats can outpace IndexedDB. Apply only the latest choice to the latest committed data.
   useEffect(() => {
     if (!store || pendingTarget === undefined || writing.current) return
     const { data } = store
@@ -104,14 +95,13 @@ function App() {
   }, [store, pendingTarget, conflict])
   const offline = useOffline(() => {
     return (
-      !browsing &&
+      !adding &&
       !document.querySelector('dialog[open], input:focus, select:focus') &&
       !writing.current &&
       pendingTarget === undefined &&
       !temporary &&
       !settings &&
-      (!active ||
-        (!!active.base && !hasChanges(active) && !active.editing && !active.peer && !active.warning)) &&
+      !active &&
       !error &&
       !conflict
     )
@@ -142,16 +132,19 @@ function App() {
   const { data, revision } = store
   const available = { ...data, products: [...data.products, ...trips.map((row) => row.p)] }
   const latest = data.products.find((o) => o.id === draft?.p.id)
+  const deleted = !!draft.base && !latest
   const stale = !!(
     draft?.base &&
     latest &&
     JSON.stringify(latest) !== JSON.stringify({ ...draft.base, priceConfirmedAt: latest.priceConfirmedAt })
   )
   function review(reload = false) {
-    if (stale && latest && draft) {
+    if (deleted) {
+      // Only a subsequent Use label or Save product can bring this draft back.
+      setDraft({ ...draft, base: undefined, p: { ...draft.p, priceConfirmedAt: null } })
+    } else if (stale && latest) {
       if (reload) {
-        setDraft(withTrial(latest, draft))
-        setMine(false)
+        setDraft(undefined)
       } else {
         if (
           !confirm(
@@ -176,7 +169,7 @@ function App() {
       if (temporary) validate(next)
       const updated = temporary ? revision + 1 : await commit(next, revision)
       setStore({ data: next, revision: updated })
-      // Removing a saved item also removes any trial derived from that record.
+      // Never leave an editor attached to a deleted record.
       if (next.products.length < data.products.length) {
         const removed = (id: string) => !next.products.some((item) => item.id === id)
         if (selected && data.products.some((row) => row.id === selected) && removed(selected)) remember(null)
@@ -204,50 +197,34 @@ function App() {
       writing.current = false
     }
   }
-  function change(d?: Draft) {
+  function cancelEdit() {
     cancelRequest()
     setCapture(undefined)
-    if (!d?.editing || adding !== 'manual') {
-      setAdding(undefined)
-      setFullLabel(false)
-    }
-    if (d) {
-      // Only a new acquisition inherits the visible choice. Reopening a pack goes through choose().
-      if (adding && draft.peer && !draft.example && d.p.id !== draft.p.id && !findMatch(available, d.p)) {
-        d = { ...d, peer: draft.peer }
-      }
-      const item = trip.record(d, available.products, adding ?? d.fromScan)
-      if (item) {
-        if (item.id !== selected) remember(item.id, true)
-        if (item.peer !== d.peer) d = { ...d, peer: item.peer }
-      }
-    }
+    setAdding(undefined)
+    setDraft(undefined)
+    quickDirty.current = false
     if (!conflict) setError('')
-    setDraft(d)
   }
-  function leave() {
-    if (
-      draft.example ||
-      (!draft.editing &&
-        !draft.base &&
-        trips.some((row) => row.p.id === draft.p.id) &&
-        (!draft.price || draft.p.priceCents))
-    )
-      return true
-    return !hasChanges(draft) || confirm('Discard the edited offer to start another?')
+
+  // The list always reads confirmed labels. Editing never mutates the selected row.
+  function change(d: Draft) {
+    cancelRequest()
+    setCapture(undefined)
+    if (d.editing) {
+      if (adding !== 'manual') setAdding(undefined)
+      setDraft(d)
+      return
+    }
+    const id = trip.record(d, available.products, adding ?? d.fromScan)
+    if (id) remember(id, true)
+    cancelEdit()
   }
   function finish() {
-    const incomplete =
-      draft.editing &&
-      !!(adding || draft.fromScan || draft.copiedGrams) &&
-      !trips.some((row) => row.p.id === draft.p.id)
     if (!draft.base && !draft.example) {
       trip.remove(draft.p.id)
       if (selected === draft.p.id) remember(lastSelection([]))
     }
-    setMine(false)
-    change(incomplete ? beforeAdd.current : undefined)
-    window.scrollTo(0, 0)
+    cancelEdit()
   }
   function reset() {
     trip.clear()
@@ -255,44 +232,24 @@ function App() {
     setAdding(undefined)
     cancelRequest()
     setDraft(undefined)
-    setMine(false)
     setSettings(false)
-  }
-  function replaceLabel(match: Product) {
-    const recent = trips.find((row) => row.p.id === match.id)
-    // The confirmation replaces only the draft being edited, never another saved record.
-    if (!draft.base) trip.remove(draft.p.id)
-    if (recent) {
-      remember(match.id, true)
-      setDraft(resume(recent))
-      setAdding(undefined)
-      setFullLabel(false)
-    } else {
-      remember(match.id)
-      change(withTrial(match, draft))
-    }
-    setMine(false)
   }
   function choose(p: Product) {
     setFeedback('')
-    const saved = findMatch(data, p)
-    const recent = trips.find((row) => row.p.id === p.id)
-    if (p.id !== draft.p.id && !leave()) return
     if (adding === 'search') trip.rememberSearch()
-    if (p.id === draft.p.id) {
-      setAdding(undefined)
-      setMine(false)
-      return
+    if (home.example && (p.id === 'bar' || p.id === 'yogurt')) {
+      setSelected(p.id)
+    } else {
+      remember(
+        p.id,
+        trips.some((row) => row.p.id === p.id),
+      )
     }
-    if (saved) remember(saved.id)
-    setSelection((n) => n + 1)
-    if (recent) remember(recent.p.id, true)
-    cancelRequest()
-    setAdding(undefined)
-    setDraft(recent ? resume(recent) : start(saved ?? p))
-    if (!conflict) setError('')
-    setMine(false)
-    window.scrollTo(0, 0)
+    cancelEdit()
+  }
+  function replaceLabel(match: Product) {
+    if (!draft.base) trip.remove(draft.p.id)
+    choose(match)
   }
   async function lookup(d: Draft, initial = false) {
     if (!online || d.p.servings !== undefined) return
@@ -320,24 +277,23 @@ function App() {
           leucineMgPerG: d.p.leucineMgPerG,
           leucineConfidence: d.p.leucineConfidence,
         })
-      if (initial) {
-        setSelection((n) => n + 1)
-        window.scrollTo(0, 0)
-      }
+      // Looking up an existing trip pack fills the editor. Only Use label can replace that pack.
+      const complete =
+        merged.category >= 0 &&
+        (!d.custom || d.custom.category.name.trim()) &&
+        !d.invalid.length &&
+        (!d.price || merged.priceCents > 0) &&
+        sourceUrl(merged.url) &&
+        merged.grams &&
+        merged.grams !== d.copiedGrams &&
+        merged.protein &&
+        merged.name.trim()
       setAdding(undefined)
       change({
         ...d,
         p: merged,
         warning,
-        editing: !(
-          merged.category >= 0 &&
-          (!d.custom || d.custom.category.name.trim()) &&
-          !d.invalid.length &&
-          merged.grams &&
-          merged.grams !== d.copiedGrams &&
-          merged.protein &&
-          merged.name
-        ),
+        editing: !complete || conflict || trips.some((row) => row.p.id === merged.id),
       })
     } catch (e) {
       if (controller.signal.aborted) return
@@ -355,8 +311,6 @@ function App() {
       choose(local)
       return
     }
-    if (!leave()) return
-    setMine(false)
     const d: Draft = {
       ...start({ ...blank(), priceCurrency: data.settings.currency, barcode }, true),
       fromScan: adding === 'search' ? 'search' : 'scan',
@@ -370,23 +324,21 @@ function App() {
   async function submit(action: Action) {
     if (draft.example || stale || writing.current) return
     const p = { ...draft.p, name: draft.p.name.trim() }
+    if (
+      action === 'prefer' &&
+      p.kcal > 0 &&
+      p.kcal < 3.8 * p.protein &&
+      !confirm(
+        'Energy looks low for this protein content. Have you checked that both values use the same portion?',
+      )
+    )
+      return
     const next = save(data, p, action, draft.custom?.category)
-    const saved = next.products.find((item) => item.id === p.id)!
     if (!(await write(next))) return
-    const amount = (item: Product) => moneyFromCents(item.priceCents, item.priceCurrency)
-    const message = {
-      price: latest ? 'Saved price · ' + amount(latest) + ' → ' + amount(saved) : 'Price saved',
-      prefer: 'Preferred product saved',
-      label: 'Details saved',
-      new: 'Product saved',
-    }[action]
-    const item = trip.record(draft, available.products, adding ?? draft.fromScan, true)
-    setFeedback(message)
+    trip.record(draft, available.products, adding ?? draft.fromScan, true)
+    setFeedback({ prefer: 'Preferred product saved', label: 'Changes saved', new: 'Product saved' }[action])
     remember(p.id)
-    const resumed =
-      action === 'label' ? withTrial(saved, draft) : { ...start(saved), peer: item?.peer ?? draft.peer }
-    change(resumed.changed || resumed.peer ? resumed : undefined)
-    window.scrollTo(0, 0)
+    cancelEdit()
   }
   function toggle(p: Product) {
     const preferred = { ...data.preferred }
@@ -399,33 +351,32 @@ function App() {
     if (mode === adding) return
     if (mode && !adding) {
       if (mode === 'scan' && trip.fallback) mode = trip.fallback
-      beforeAdd.current = active
       setFeedback('')
     }
     if (adding === 'manual') {
-      if ((fullLabel ? hasChanges(draft) : quickDirty.current) && !confirm('Discard this label?')) return
+      if ((draft.editing ? hasChanges(draft) : quickDirty.current) && !confirm('Discard this label?')) return
       cancelRequest()
       setCapture(undefined)
-      if (fullLabel) setDraft(beforeAdd.current)
+      setDraft(undefined)
       quickDirty.current = false
-      setFullLabel(false)
     }
     setAdding(mode)
   }
   function openSettings() {
     setFeedback('')
     cancelRequest()
-    if (mine) setMine(false)
     setSettings(true)
   }
   const problem = (error || stale) && (
     <div className="notice error" role="alert">
-      {error}
+      {deleted
+        ? 'This product was deleted in another tab. Review your edits before using or saving it again.'
+        : error}
       {stale ? (
         <>
           <p>
-            The saved record for {latest?.name} changed. Reload its label to keep the new data and your offer
-            price.
+            The saved record for {latest?.name} changed. Reload the latest product or review your changes
+            before overwriting it.
           </p>
           <button onClick={() => review(true)}>Reload latest label</button>
           <button onClick={() => review()}>Keep my draft label</button>
@@ -439,8 +390,8 @@ function App() {
     <ExchangeContext value={fx}>
       <main
         className="offer"
-        inert={mine || settings}
-        aria-hidden={mine || settings || undefined}
+        inert={settings}
+        aria-hidden={settings || undefined}
         title={ready ? 'Ready offline' : undefined}
       >
         {temporary && (
@@ -467,13 +418,13 @@ function App() {
           </div>
         )}
         <Offer
-          key={selection}
+          home={home}
+          target={pendingTarget ?? data.settings.targetGrams}
           draft={draft}
-          setTarget={setTarget}
+          setTarget={(update) => setTarget((current) => update(current ?? data.settings.targetGrams))}
           problem={problem}
-          idle={!active}
           mode={adding}
-          fullLabel={fullLabel}
+          tripCategories={trips.flatMap(({ category }) => category ?? [])}
           capture={capture}
           cancelLookup={cancelRequest}
           replaceLabel={replaceLabel}
@@ -481,27 +432,16 @@ function App() {
           quickDirty={(value) => {
             quickDirty.current = value
           }}
-          newLabel={(next) => {
-            if (!capture && !leave()) return
-            quickDirty.current = false
-            setFullLabel(next.editing)
-            change(next)
-            window.scrollTo(0, 0)
-          }}
+          newLabel={change}
+          cancelEdit={cancelEdit}
           switchAdd={switchAdd}
           camera={trip.camera}
-          pricePeer={trip.pricePeer}
           choose={choose}
           data={data}
           write={write}
           set={change}
           busy={stale || conflict}
           finish={finish}
-          navigate={() => {
-            setFeedback('')
-            cancelRequest()
-            setMine(!mine)
-          }}
           settings={openSettings}
           code={useCode}
           submit={submit}
@@ -511,22 +451,6 @@ function App() {
           online={online}
         />
       </main>
-      {mine && (
-        <Sheet title="My Products" close={() => setMine(false)}>
-          <Browse
-            data={data}
-            write={write}
-            mine
-            activeId={draft.p.id}
-            tripCategories={trips.flatMap(({ category }) => category ?? [])}
-            trip={trips.map((row) => row.p)}
-            choose={choose}
-            code={useCode}
-            online={online}
-            toggle={toggle}
-          />
-        </Sheet>
-      )}
       {settings && (
         <Settings
           rates={notice}

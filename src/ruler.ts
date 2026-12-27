@@ -1,20 +1,13 @@
-import { priceStep, type Currency } from './money'
+export const minTarget = 1
+export const maxTarget = 100
+export const tickPercent = 3.8
 
-export const intervals = 44
-export const tickSpacing = (width: number) => Math.max(6, Math.round(width / intervals))
-
-// Measure from the start of the gesture, so polling frequency cannot change the price.
+// Measure from the gesture origin. Sampling frequency must not change the result.
 export function tickOffset(pixels: number, width: number) {
-  const count = Math.round(Math.abs(pixels) / tickSpacing(width))
+  const count = Math.round((Math.abs(pixels) * 100) / (width * tickPercent))
   return count && pixels < 0 ? -count : count
 }
 
-export function maximumPrice(currency: Currency) {
-  const step = priceStep(currency)
-  return Math.floor(Number.MAX_SAFE_INTEGER / step) * step
-}
-
-export function movePrice(cents: number, ticks: number, currency: Currency) {
-  const step = priceStep(currency)
-  return Math.max(step, Math.min(maximumPrice(currency), cents + ticks * step))
+export function moveTarget(start: number, ticks: number) {
+  return Math.max(minTarget, Math.min(maxTarget, start + ticks))
 }

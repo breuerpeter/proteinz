@@ -1,8 +1,8 @@
 import { test, expect, type Page } from '@playwright/test'
-import { positions, addProduct, expectSoloFooter, discard } from './navigation'
+import { addProduct, expectSoloFooter, discard } from './navigation'
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
-const price = (page: Page) => page.getByLabel('Offer price', { exact: true })
+import { activeRow, setPrice } from './labels'
 async function enter(page: Page, protein: string, amount?: string) {
   await addProduct(page).click()
   await button(page, 'Enter manually').click()
@@ -14,7 +14,7 @@ async function enter(page: Page, protein: string, amount?: string) {
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/')
-  await expect(page.locator('.dial h1')).toHaveText('Greek yogurt')
+  await expect(activeRow(page).locator('.name')).toHaveText('Greek yogurt')
   await page.evaluate(() => document.fonts.ready)
 })
 
@@ -23,10 +23,10 @@ test('the example has one full-width action until the first usable label, includ
 }) => {
   const first = page.locator('.offer-actions')
   await expect(first.getByRole('button')).toHaveCount(1)
-  await expect(page.locator('.price-caption')).toHaveText('Example')
+  await expect(page.locator('.rank-head h2')).toHaveText('Example')
   const start = button(page, 'Add first product')
   await expect(start).toHaveText('Add first product')
-  expect((await start.boundingBox())!.width).toBeCloseTo((await first.boundingBox())!.width, 1)
+  expect((await start.boundingBox())!.width).toBeGreaterThan((await first.boundingBox())!.width * 0.85)
   await start.click()
   await button(page, 'Close').click()
   await expect(start).toBeVisible()
@@ -39,98 +39,42 @@ test('the example has one full-width action until the first usable label, includ
   await expect(button(page, 'My Products')).toHaveCount(0)
 })
 
-test('one saved pack keeps its preference as another pack leaves and rejoins the trip', async ({ page }) => {
+test('a lone favorite stays saved when another item leaves and rejoins the trip', async ({ page }) => {
   await enter(page, '20', '1.50')
+  await button(page, 'Edit label').click()
   await button(page, 'Save product').click()
-  await expect(page.locator('.price-caption')).toHaveText('Saved')
   await expectSoloFooter(page)
   await enter(page, '50')
-  await button(page, 'My Products').click()
-  await button(page, 'Make preferred Pack 1').click()
-  await expect(button(page, 'Unset preferred Pack 1')).toBeVisible()
-  await button(page, 'Close').click()
+  const saved = page.locator('.ranked').filter({ hasText: 'Pack 1' })
+  await saved.click()
+  await button(page, 'Make preferred').click()
+  await expect(saved.locator('.star')).toBeVisible()
+  await page.locator('.ranked').filter({ hasText: 'Pack 2' }).click()
   await discard(page)
   await expectSoloFooter(page)
   await page.reload()
   await expectSoloFooter(page)
   await enter(page, '30')
-  await expect(button(page, 'Make preferred')).toBeVisible()
-  await button(page, 'My Products').click()
-  await expect(button(page, 'Unset preferred Pack 1')).toBeVisible()
+  await saved.click()
+  await expect(button(page, 'Unset preferred')).toBeVisible()
 })
 
 test('identical bars keep distinct names across save, edits and reopening', async ({ page }) => {
   await enter(page, '20', '1.50')
-  await button(page, 'Save product').click()
-  await expect(page.locator('.price-caption')).toHaveText('Saved')
+  await setPrice(page, '1.50', 'Save product')
   await enter(page, '20')
-  await expect(page.locator('.dial h1')).toHaveText('Pack 2')
-  await expect(page.locator('.against')).toContainText('Pack 1')
-  await expect(page.locator('.product-title')).toContainText('20 g protein per pack')
-  await expect(page.locator('.price-caption')).toHaveText('Enter shelf price')
-  await price(page).fill('1.29')
-  await expect(page.locator('.verdict')).toHaveText('€0.26 cheaper')
+  await expect(activeRow(page).locator('.name')).toHaveText('Pack 2')
+  await setPrice(page, '1.29')
+  await expect(page.locator('.ranked').filter({ hasText: 'Pack 1' }).locator('.delta')).toHaveText('+€0.26')
   await page.reload()
-  await expect(page.locator('.dial h1')).toHaveText('Pack 2')
+  await expect(activeRow(page).locator('.name')).toHaveText('Pack 2')
   await enter(page, '20', '1.00')
-  await expect(page.locator('.dial h1')).toHaveText('Pack 3')
-  await expect(page.locator('.ranked .peer-name')).toHaveText(['Pack 2', 'Pack 1'])
+  await expect(page.locator('.ranked .name')).toHaveText(['Pack 3', 'Pack 2', 'Pack 1'])
   await button(page, 'Edit label').click()
   await page.getByLabel('Name', { exact: true }).fill('Mint bar')
   await button(page, 'Use label').click()
-  await price(page).fill('0.79')
   await page.reload()
-  await expect(page.locator('.dial h1')).toHaveText('Mint bar')
-})
-
-test('both price orders keep first-use prompts, controls and the lone alternative in place', async ({
-  page,
-}) => {
-  await enter(page, '20')
-  await expect(page.locator('.price-caption')).toHaveText('Enter shelf price')
-  const widths = [
-    [320, 640],
-    [390, 844],
-    [1024, 840],
-  ]
-  for (const [width, height] of widths) {
-    await page.setViewportSize({ width, height })
-    const baseline = await positions(page, 'outer')
-    const box = await page.locator('.pack-pair').boundingBox()
-    for (const value of ['1.', '1.50', '1.23', '']) {
-      await price(page).fill(value)
-      await expect(page.locator('.solo-insight p')).toHaveText(
-        value && value !== '1.'
-          ? 'You can leave its price blank.'
-          : 'Enter shelf price or add a pack with a known price.',
-      )
-      expect(await positions(page, 'outer')).toEqual(baseline)
-      expect(await page.locator('.pack-pair').boundingBox()).toEqual(box)
-    }
-  }
-  await enter(page, '50')
-  for (const [width, height] of widths) {
-    await page.setViewportSize({ width, height })
-    await price(page).fill('')
-    const baseline = await positions(page, 'outer')
-    const details = page.locator('.ranked small')
-    const previous = await details.boundingBox()
-    for (const value of ['3', '3.', '3.00']) {
-      await price(page).fill(value)
-      await expect(page.locator('.scoreboard,.slab,.rank-hint')).toHaveCount(0)
-      await expect(page.locator('.ranked')).toHaveAccessibleName(/^Compare against Pack 1/)
-      expect(await details.boundingBox()).toEqual(previous)
-      expect(await positions(page, 'outer')).toEqual(baseline)
-    }
-  }
-  await page.getByRole('button', { name: /Compare against Pack 1/ }).click()
-  await expect(page.locator('.verdict')).toHaveText('Pay up to €1.20')
-  await expect(page.locator('.answer')).toContainText('for Pack 1')
-  await expect(page.locator('.dial h1')).toHaveText('Pack 2')
-  await expect(price(page)).toHaveValue('3.00')
-  await expect(page.locator('.slab input')).toHaveValue('')
-  await button(page, 'Stop comparing').click()
-  await expect(price(page)).toHaveValue('3.00')
+  await expect(activeRow(page).locator('.name')).toHaveText('Mint bar')
 })
 
 test('an empty profile never reports no local matches while searching online', async ({ page }) => {

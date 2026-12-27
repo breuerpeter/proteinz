@@ -1,27 +1,18 @@
-import { enterPack } from './labels'
+import { enterPack, activeRow, shelfInput, setPrice } from './labels'
 import { expect, test, type Page } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 import { addProduct, expectEmptyFooter, expectSoloFooter, openSearch, startNextTrip } from './navigation'
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
-const price = (page: Page) => page.getByLabel('Offer price', { exact: true })
-const collection = (page: Page) => page.getByRole('dialog', { name: 'My Products', exact: true })
-
 async function checkCollection(page: Page) {
-  await button(page, 'My Products').click()
-  const mine = collection(page)
-  await expect(mine).toBeVisible()
-  await expect(mine.locator('.product-row')).toHaveCount(2)
-  await expect(
-    mine.getByRole('button', {
-      name: /^(Scan barcode|Enter manually|Search products|Add product|Settings|Type barcode|Examples only|Add comparison)$/,
-    }),
-  ).toHaveCount(0)
-  await expect(mine.getByRole('searchbox')).toBeVisible()
-  await button(page, 'Close').click()
+  await expect(page.locator('.ranked')).toHaveCount(2)
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(button(page, 'My Products')).toHaveCount(0)
+  await expect(button(page, 'Search products')).toBeVisible()
+  await expect(addProduct(page)).toHaveCount(1)
 }
 
-test('My Products manages the collection and Add is the single entrance for new products', async ({
+test('the list navigates the collection and Add is the single entrance for new products', async ({
   page,
 }) => {
   await page.goto('/')
@@ -36,17 +27,14 @@ test('My Products manages the collection and Add is the single entrance for new 
   }
   await expect(button(page, 'Cancel')).toHaveCount(0)
   await button(page, 'Close').click()
-  await expect(price(page)).toHaveValue('3.00')
+  await expect(activeRow(page).locator('.shelf')).toHaveText('€3.00')
   await add.click()
   await expect(button(page, 'Use this example')).toHaveCount(0)
   await button(page, 'Search products').click()
   await expect(sheet.locator('.product-row')).toHaveCount(0)
   await expect(sheet.getByText('Examples only')).toHaveCount(0)
   await button(page, 'Close').click()
-  await enterPack(page, 'ja! Skyr Natur')
-  await price(page).fill('1.29')
-  await button(page, 'Save product').click()
-  await expect(page.locator('.price-caption')).toHaveText('Saved')
+  await enterPack(page, 'ja! Skyr Natur', '1.29', 'Save product')
   await expectSoloFooter(page)
   await expect(add).toHaveText('Add')
   await add.click()
@@ -79,15 +67,13 @@ test('add by online search and reuse the saved barcode locally without duplicati
   await page.getByRole('searchbox').fill('My Test Skyr')
   await page.getByRole('searchbox').press('Enter')
   await page.getByRole('button', { name: /My Test Skyr/ }).click()
-  await expect(page.getByRole('heading', { name: hit.product_name_de })).toBeVisible()
-  await price(page).fill('1.10')
-  await button(page, 'Save product').click()
-  await expect(page.locator('.price-caption')).toHaveText('Saved')
+  await expect(activeRow(page).locator('.name')).toHaveText(hit.product_name_de)
+  await setPrice(page, '1.10', 'Save product')
   await addProduct(page).click()
   await button(page, 'Scan barcode').click()
   await page.getByLabel('Barcode', { exact: true }).fill(code)
   await button(page, 'Use barcode').click()
-  await expect(price(page)).toHaveValue('1.10')
+  await expect(activeRow(page).locator('.shelf')).toHaveText('€1.10')
   await expectSoloFooter(page)
   await openSearch(page)
   await expect(page.locator('.product-row')).toHaveCount(1)
@@ -97,18 +83,19 @@ test('add by online search and reuse the saved barcode locally without duplicati
 
 test('Add stays separate from comparison even when an offer is active', async ({ page }) => {
   await page.goto('/')
-  await enterPack(page)
-  await price(page).fill('0.78')
+  await enterPack(page, 'Arla Skyr Natur', '0.78')
   await addProduct(page).click()
   await expect(page.getByRole('dialog', { name: 'Add product' })).toBeVisible()
   await expect(button(page, 'Add comparison')).toHaveCount(0)
   await button(page, 'Close').click()
-  await expect(price(page)).toHaveValue('0.78')
-  await expect(page.locator('.scoreboard,.slab')).toHaveCount(0)
+  await expect(activeRow(page).locator('.shelf')).toHaveText('€0.78')
+  await expect(page.locator('.ranked')).toHaveCount(1)
   await expectSoloFooter(page)
 })
 
-test('browsing and reselecting a product preserve its saved price, date and trial', async ({ page }) => {
+test('closing an edit and reselecting a product preserve the saved price, date and preference', async ({
+  page,
+}) => {
   async function snapshot() {
     await button(page, 'Settings').click()
     const download = page.waitForEvent('download')
@@ -121,27 +108,23 @@ test('browsing and reselecting a product preserve its saved price, date and tria
   await page.clock.setFixedTime(new Date('2025-03-10T12:00:00Z'))
   await page.goto('/')
   await enterPack(page)
-  await enterPack(page, 'ja! Skyr Natur')
-  await price(page).fill('1.29')
+  await enterPack(page, 'ja! Skyr Natur', '1.29', 'Save product')
   await button(page, 'Make preferred').click()
-  await expect(page.locator('.price-caption')).toHaveText('Saved')
+  await expect(button(page, 'Unset preferred')).toBeVisible()
   const before = await snapshot()
   expect(before.products[0].priceConfirmedAt).toBe('2025-03-10T12:00:00.000Z')
   await page.clock.setFixedTime(new Date('2025-04-04T12:00:00.000Z'))
-  await price(page).fill('0.78')
-  await button(page, 'My Products').click()
-  const row = collection(page).locator('.product-row').filter({ hasText: 'ja! Skyr Natur' })
-  await expect(row).toContainText('€1.29')
-  await expect(row).toContainText('Mar 2025')
-  await expect(row).not.toContainText('€0.78')
-  await expect(row.getByRole('button')).toHaveCount(2)
-  await row.locator('.item').click()
-  await expect(collection(page)).toHaveCount(0)
-  await expect(price(page)).toHaveValue('0.78')
+  await button(page, 'Edit label').click()
+  await shelfInput(page).fill('0.78')
+  await button(page, 'Close').click()
+  await page.locator('.ranked').filter({ hasText: 'Arla Skyr Natur' }).click()
+  await page.locator('.ranked').filter({ hasText: 'ja! Skyr Natur' }).click()
+  await expect(activeRow(page).locator('.shelf')).toHaveText('€1.29')
+  await activeRow(page).click()
+  await expect(page.getByRole('dialog')).toContainText('Mar 2025')
+  await button(page, 'Close').click()
   await expect(page.getByRole('alert')).toHaveCount(0)
   expect(await snapshot()).toEqual(before)
-  await button(page, 'Reset price').click()
-  await expect(price(page)).toHaveValue('1.29')
 })
 
 test('Scan, search and manual entry share one Add sheet', async ({ page }) => {
@@ -177,7 +160,7 @@ test('Scan, search and manual entry share one Add sheet', async ({ page }) => {
   await expect(sheet.getByRole('searchbox')).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  await expect(price(page)).toHaveValue('3.00')
+  await expect(activeRow(page).locator('.shelf')).toHaveText('€3.00')
 })
 
 test('filtering Add results keeps the search box still', async ({ page }) => {
@@ -207,19 +190,19 @@ test('a scanned favorite from an earlier visit can be selected from a single row
   await button(page, 'Scan barcode').click()
   await page.getByLabel('Barcode', { exact: true }).fill(product.code)
   await button(page, 'Use barcode').click()
-  await expect(page.locator('.dial h1')).toHaveText(product.product_name_de)
-  await price(page).fill('1.10')
+  await expect(activeRow(page).locator('.name')).toHaveText(product.product_name_de)
+  await setPrice(page, '1.10', 'Save product')
   await button(page, 'Make preferred').click()
-  await expect(page.locator('.price-caption')).toHaveText('Saved')
+  await expect(button(page, 'Unset preferred')).toBeVisible()
   await startNextTrip(page)
   await expectSoloFooter(page)
-  await enterPack(page, 'ja! Skyr Natur')
-  await price(page).fill('1.29')
-  await expect(page.locator('.slab,.scoreboard')).toHaveCount(0)
-  await expect(page.locator('.ranked')).toHaveAccessibleDescription(/Favorite/)
-  await page.getByRole('button', { name: /Compare against Reference Skyr/ }).click()
-  await expect(price(page)).toHaveValue('1.29')
-  await expect(page.locator('.slab')).toContainText('Reference Skyr')
+  await enterPack(page, 'ja! Skyr Natur', '1.29')
+  const favorite = page.locator('.ranked').filter({ hasText: 'Reference Skyr' })
+  await expect(favorite).toHaveAccessibleDescription(/Favorite/)
+  await expect(favorite.locator('.delta')).toHaveText('−€0.05')
+  await favorite.click()
+  await expect(activeRow(page).locator('.shelf')).toHaveText('€1.10')
+  await expect(button(page, 'Unset preferred')).toBeVisible()
   await checkCollection(page)
 })
 
@@ -237,31 +220,25 @@ test('declining to discard a manual label keeps the typed details in Add', async
   await button(page, 'Search products').click()
   await expect(page.getByRole('searchbox')).toBeVisible()
   await button(page, 'Close').click()
-  await expect(price(page)).toHaveValue('3.00')
+  await expect(activeRow(page).locator('.shelf')).toHaveText('€3.00')
 })
 
-test('a saved barcode opens the original product and never duplicates it or starts a comparison', async ({
-  page,
-}) => {
+test('a saved barcode selects its own row without duplicating a product', async ({ page }) => {
   await page.route('**/api/**', (route) => route.abort())
   await page.goto('/')
   await enterPack(page)
-  await page.getByLabel('Offer price', { exact: true }).fill('1.10')
   await button(page, 'Edit label').click()
+  await shelfInput(page).fill('1.10')
   await page.getByLabel('Barcode', { exact: true }).fill('96385074')
   await button(page, 'Save product').click()
-  await expect(page.locator('.price-caption')).toHaveText('Saved')
-  await enterPack(page, 'ja! Skyr Natur')
-  await price(page).fill('1.29')
-  await button(page, 'Save product').click()
-  await expect(page.locator('.price-caption')).toHaveText('Saved')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await enterPack(page, 'ja! Skyr Natur', '1.29', 'Save product')
   await addProduct(page).click()
   await button(page, 'Scan barcode').click()
   await page.getByLabel('Barcode', { exact: true }).fill('96385074')
   await button(page, 'Use barcode').click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  await expect(price(page)).toHaveValue('1.10')
-  await expect(page.locator('.dial h1')).toHaveText('Arla Skyr Natur')
-  await expect(page.locator('.slab')).toHaveCount(0)
+  await expect(activeRow(page).locator('.shelf')).toHaveText('€1.10')
+  await expect(activeRow(page).locator('.name')).toHaveText('Arla Skyr Natur')
   await checkCollection(page)
 })

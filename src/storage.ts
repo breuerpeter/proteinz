@@ -1,3 +1,4 @@
+import { minTarget, maxTarget } from './ruler'
 import { createStore, get, update } from 'idb-keyval'
 import { canonical, validGTIN } from './gtin'
 import { isCurrency, priceStep } from './money'
@@ -140,7 +141,7 @@ export function validate(data: unknown): asserts data is Data {
   check(isCurrency(settings.currency), 'Unknown display currency.')
   const { weights, targetGrams, sort } = settings
   shape(weights, template.settings.weights)
-  check(range(targetGrams, 60, 10) && targetGrams % 5 === 0, 'Invalid protein target.')
+  check(range(targetGrams, maxTarget, minTarget) && Number.isInteger(targetGrams), 'Invalid protein target.')
   check(['cost', 'calories', 'balanced'].includes(sort), 'Invalid sort order.')
   check(
     Object.values(weights).every((w) => range(w, 100)) &&

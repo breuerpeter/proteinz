@@ -70,7 +70,7 @@ describe('shelf labels', () => {
     expect(readTrip(saved, now + 86399999).items).toEqual([{ p: bar }])
     expect(readTrip(saved, now + 86400000).items).toEqual([])
     const interrupted = JSON.stringify({ updated: now, items: [], first: bar.id, fallback: 'manual' })
-    expect(readTrip(interrupted, now)).toMatchObject({ first: bar.id, fallback: 'manual' })
+    expect(readTrip(interrupted, now)).toMatchObject({ fallback: 'manual' })
     expect(readTrip(interrupted, now + 86400000)).toEqual({ items: [] })
     for (const invalid of ['{', 'null', JSON.stringify({ updated: now, items: [{}] })])
       expect(readTrip(invalid, now).items).toEqual([])

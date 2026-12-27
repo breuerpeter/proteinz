@@ -23,92 +23,77 @@ async function checkSurface(row: Locator, start: Locator, end: Locator) {
   expect(parseFloat(radii[0])).toBeGreaterThan(0)
 }
 
-test('product highlights inset the label and star on every row without moving content', async ({ page }) => {
-  await page.goto('/')
-  for (const name of ['Arla Skyr Natur', 'ja! Skyr Natur']) {
-    await enterPack(page, name)
-    await page.getByLabel('Offer price', { exact: true }).fill('1.10')
-    await button(page, 'Save product').click()
-    await expect(page.locator('.price-caption')).toHaveText('Saved')
-  }
-  await button(page, 'My Products').click()
-  const rows = page.locator('.product-row')
-  await expect(rows).toHaveCount(2)
-  for (const row of await rows.all()) {
-    const main = row.locator('.item')
-    await main.hover()
-    await expect(row).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
-    await checkSurface(row, main.locator('.grow'), row.locator('svg'))
-    const text = await main.boundingBox()
-    await row.locator('svg').hover()
-    expect(await main.boundingBox()).toEqual(text)
-    await expect(main).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
-  }
-})
-
-test('pinned names and amounts align with the choices and VS replaces the left rank slot', async ({
+test('selecting a product insets the highlight without moving rows or opening the keyboard', async ({
   page,
 }) => {
   await comparison(page)
-  const rows = page.locator('.rank-list .ranked')
-  await expect(rows).toHaveCount(2)
-  const pair = page.locator('.rank-pair')
-  const active = pair.locator('.rank-current')
-  const reference = pair.locator('.rank-reference')
-  await expect(pair).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
-  await checkSurface(pair, reference.locator('.versus'), reference.locator('.amount'))
-  const positions = []
+  const rows = page.locator('.ranked')
+  await expect(rows).toHaveCount(4)
+  await page.evaluate(() => document.fonts.ready)
+  const boxes = () =>
+    rows.evaluateAll((items) =>
+      items.map((row) => {
+        const { x, y, width, height } = row.getBoundingClientRect()
+        return [row.dataset.id, x, y, width, height]
+      }),
+    )
+  const baseline = await boxes()
   for (const row of await rows.all()) {
-    const name = row.locator('.grow')
-    const amount = row.locator('.amount')
-    const icon = row.locator(':scope > svg')
-    await row.hover()
-    await expect(row).toHaveCSS('opacity', '1')
-    await checkSurface(row, name, icon)
-    const box = (await amount.boundingBox())!
-    const iconX = (await icon.boundingBox())!.x
-    expect(iconX).toBeGreaterThan(box.x + box.width)
-    positions.push([(await name.boundingBox())!.x, box.x + box.width, iconX])
+    if ((await row.getAttribute('aria-current')) !== 'true') await row.click()
+    await expect(row).toHaveAttribute('aria-current', 'true')
+    await expect(row).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+    await checkSurface(row, row.locator('.name'), row.locator('.cost'))
+    await expect(page.locator('input:focus')).toHaveCount(0)
+    expect(await boxes()).toEqual(baseline)
   }
-  for (const pos of positions) expect(pos).toEqual(positions[0])
-  const price = page.getByLabel('Offer price', { exact: true })
-  for (const value of ['1.23', '', '0.99']) {
-    await price.fill(value)
-    for (const row of [active, reference]) {
-      const name = (await row.locator('.grow').boundingBox())!
-      const metric = (await row.locator('.amount').boundingBox())!
-      expect(name.x).toBeCloseTo(positions[0][0], 0)
-      expect(metric.x + metric.width).toBeCloseTo(positions[0][1], 0)
-    }
-  }
+})
+
+test('fixed pack facts stay left of the aligned portion figures at every target', async ({ page }) => {
+  await comparison(page)
+  await page.evaluate(() => document.fonts.ready)
+  const ruler = page.getByRole('slider', { name: 'Grams of protein' })
+  const rows = page.locator('.ranked')
   for (const [width, height] of [
     [320, 640],
     [390, 844],
     [1440, 900],
   ]) {
     await page.setViewportSize({ width, height })
-    await page.locator('.rank-list').evaluate((list) => {
-      list.scrollTop = 0
-    })
-    const offer = (await active.boundingBox())!
-    const peer = (await reference.boundingBox())!
-    const vs = (await reference.locator('.versus').boundingBox())!
-    const rank = (await reference.locator('.reference-rank').boundingBox())!
-    const name = (await reference.locator('.peer-name').boundingBox())!
-    const first = (await rows.first().boundingBox())!
-    expect(peer.y).toBeGreaterThanOrEqual(offer.y + offer.height - 1)
-    expect(peer.y + peer.height).toBeLessThanOrEqual(first.y + 1)
-    expect(vs.x + vs.width).toBeLessThanOrEqual(name.x)
-    expect(vs.y + vs.height / 2).toBeGreaterThanOrEqual(name.y)
-    expect(vs.y + vs.height / 2).toBeLessThanOrEqual(name.y + name.height)
-    expect(rank.y).toBeGreaterThanOrEqual(vs.y + vs.height - 1)
-    expect(rank.x + rank.width).toBeLessThanOrEqual(name.x)
-    for (const element of [pair, reference.locator('.versus'), reference.locator('.reference-rank')]) {
-      expect(
-        await element.evaluate(
-          (el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight,
-        ),
-      ).toBe(true)
+    const coordinates = () =>
+      rows.evaluateAll((items) =>
+        items.map((row) => {
+          const rect = (name: string) => row.querySelector(name)!.getBoundingClientRect()
+          const left = rect('.identity'),
+            right = rect('.numbers')
+          return {
+            id: row.dataset.id,
+            gap: right.left - left.right,
+            rowHeight: row.getBoundingClientRect().height,
+            pack: [left.x, left.y, left.width, left.height],
+            portion: ['.cost', '.kcal', '.portion'].map((selector) => [
+              rect(selector).right,
+              rect(selector).top,
+            ]),
+            facts: row.querySelector('.pack-facts')!.textContent,
+            limit: row.querySelector('.pack')!.textContent,
+          }
+        }),
+      )
+    const before = await coordinates()
+    expect(before).toHaveLength(4)
+    for (const { gap, rowHeight, portion } of before) {
+      expect(gap).toBeGreaterThanOrEqual(0)
+      expect(rowHeight).toEqual(before[0].rowHeight)
+      for (const [x] of portion) expect(x).toBeCloseTo(before[0].portion[0][0], 0)
+    }
+    for (const [key, grams] of [
+      ['Home', '1'],
+      ['End', '100'],
+      ['ArrowLeft', '99'],
+    ]) {
+      await ruler.press(key)
+      await expect(ruler).toHaveAttribute('aria-valuenow', grams)
+      expect(await coordinates()).toEqual(before)
     }
   }
 })
@@ -167,7 +152,7 @@ test('desktop option lists have insets, keyboard selection and Escape dismissal'
         matchMedia('(hover: hover) and (pointer: fine)').matches,
     )),
   )
-  const target = select(page, 'Protein target')
+  const target = select(page, 'Rank by')
   await target.click()
   const option = target.locator('option').last()
   await expect(option).toBeVisible()
@@ -178,7 +163,7 @@ test('desktop option lists have insets, keyboard selection and Escape dismissal'
   expect(Math.min(left, right)).toBeGreaterThanOrEqual(10)
   await page.keyboard.press('ArrowDown')
   await page.keyboard.press('Enter')
-  await expect(target).toHaveValue('30')
+  await expect(target).toHaveValue('calories')
   await expect(target).toBeFocused()
   await button(page, 'Settings').click()
   const currency = select(page, 'Currency')

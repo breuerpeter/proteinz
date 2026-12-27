@@ -9,18 +9,18 @@ test('the target lives on Compare, installation help is visible and offline read
   await expect(ready).toBeVisible()
   await expect(ready).toHaveAccessibleName('Ready offline')
   await expect(ready).not.toContainText('Ready offline')
-  await expect(page.getByRole('status')).toHaveCount(0)
-  await expect(page.getByLabel('Protein target')).toBeVisible()
+  await expect(page.getByRole('status').filter({ hasText: 'Ready offline' })).toHaveCount(0)
+  await expect(page.getByLabel('Grams of protein')).toBeVisible()
   await page.getByRole('button', { name: 'Settings' }).click()
   const sheet = page.getByRole('dialog')
-  await expect(sheet.getByLabel('Protein target')).toHaveCount(0)
+  await expect(sheet.getByLabel('Grams of protein')).toHaveCount(0)
   await expect(sheet.getByRole('heading', { name: 'Install this app' })).toBeVisible()
   await expect(sheet.getByText(/In Safari/)).toBeVisible()
   await expect(sheet.getByText(/In Chrome/)).toBeVisible()
   await page.getByRole('button', { name: 'Close' }).click()
   const position = () =>
     Promise.all(
-      ['.dial', '.gear', '.price-box', '.price-ruler'].map((selector) =>
+      ['.dial', '.gear', '.dial .target', '.protein-ruler'].map((selector) =>
         page.locator(selector).boundingBox(),
       ),
     )
@@ -34,7 +34,7 @@ test('the target lives on Compare, installation help is visible and offline read
   expect(box.width).toBeGreaterThanOrEqual(44)
   expect(box.height).toBeGreaterThanOrEqual(44)
   expect(box.x).toBe(390 - gear.x - gear.width)
-  expect(box.x + box.width).toBeLessThanOrEqual((await page.locator('h1').boundingBox())!.x)
+  expect(box.x + box.width).toBeLessThanOrEqual((await page.locator('.dial .target strong').boundingBox())!.x)
   expect(Math.abs(box.y + box.height / 2 - gear.y - gear.height / 2)).toBeLessThan(2)
   expect(await position()).toEqual(before)
   await icon.click()

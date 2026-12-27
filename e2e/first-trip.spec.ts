@@ -1,15 +1,16 @@
 import { expect, test, type Page } from '@playwright/test'
-import { addProduct, expectSoloFooter, openSearch, positions } from './navigation'
+import { activeRow, setPrice, shelfInput } from './labels'
+import { addProduct, expectSoloFooter, openSearch } from './navigation'
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
-const price = (page: Page) => page.getByLabel('Offer price', { exact: true })
+const row = (page: Page, name: string) => page.locator('.ranked').filter({ hasText: name })
 const theBar = '034000470693'
 const yogurt = '012345678905'
 async function scan(page: Page, code: string) {
   await addProduct(page).click()
   await page.getByLabel('Barcode', { exact: true }).fill(code)
   await button(page, 'Use barcode').click()
-  await expect(page.locator('.dial h1')).toHaveText(code === yogurt ? 'Plain yogurt' : 'Cocoa bar')
+  await expect(activeRow(page).locator('.name')).toHaveText(code === yogurt ? 'Plain yogurt' : 'Cocoa bar')
   await expect(page.getByRole('dialog')).toHaveCount(0)
 }
 
@@ -29,78 +30,52 @@ test.beforeEach(async ({ page }) => {
     })
   })
   await page.goto('/')
-  await expect(page.locator('.dial h1')).toHaveText('Greek yogurt')
+  await expect(activeRow(page).locator('.name')).toHaveText('Greek yogurt')
 })
-test('compares two scans without saving, keeps the price blank and the layout still', async ({ page }) => {
+
+test('two scans compare in place without saving or copying prices to the blank product', async ({ page }) => {
   const dialogs: string[] = []
   page.on('dialog', (d) => {
     dialogs.push(d.message())
     void d.dismiss()
   })
   await scan(page, yogurt)
-  await expect(page.locator('.ranked')).toHaveCount(0)
-  await expect(page.locator('.solo-insight')).toContainText('50 g protein')
-  await price(page).fill('3')
-  await expect(page.locator('.metrics')).toContainText('€1.50')
+  const tub = row(page, 'Plain yogurt'),
+    bar = row(page, 'Cocoa bar')
+  await expect(page.locator('.ranked')).toHaveCount(1)
+  await expect(tub.locator('.shelf')).toHaveText('No price')
+  await setPrice(page, '3')
+  await expect(tub.locator('.cost')).toHaveText('€1.50')
   await scan(page, theBar)
-  const reference = page.getByRole('region', { name: 'Comparing with Plain yogurt' }).locator('.against')
-  await expect(reference.locator('b')).toHaveText('Plain yogurt')
-  await expect(reference.locator('small,.star')).toHaveCount(0)
-  await expect(page.locator('.scoreboard,.ranked')).toHaveCount(0)
+  await expect(page.locator('.ranked')).toHaveCount(2)
+  await expect(bar.locator('.shelf')).toHaveText('No price')
+  await expect(bar.locator('.kcal')).toBeEmpty()
+  await expect(tub.locator('.delta')).toBeEmpty()
+  await tub.click()
   // The bar provides 20 g vs. 50 g in the €3 tub. Break-even is €3 × 20 / 50.
-  await expect(page.locator('.answer')).toHaveText('Pay up to €1.20')
-  await expect(page.locator('.price-caption')).toHaveText('Enter shelf price')
-  await expect(price(page)).toHaveAccessibleDescription('Enter shelf price')
-  await expect(page.locator('.answer small,.win')).toHaveCount(0)
-  await expect(price(page)).toHaveValue('')
-  await page.locator('.answer').click()
-  for (const detail of ['€1.20', '500 g', '€3.00', 'This trip'])
-    await expect(page.getByRole('dialog')).toContainText(detail)
+  await expect(bar.locator('.pack')).toHaveText('Pay up to €1.20')
+  await expect(bar.locator('.shelf')).toHaveText('No price')
+  await expect(bar.locator('.cost')).toHaveText('—')
+  await expect(bar.locator('.difference')).toBeEmpty()
+  await tub.click()
+  const details = page.getByRole('dialog')
+  for (const detail of ['500 g', '€3.00', 'This trip']) await expect(details).toContainText(detail)
   await button(page, 'Close').click()
-  await expect(price(page)).toHaveValue('')
-  await expect(page.getByRole('button', { name: /Try .*price|Try .*per pack/ })).toHaveCount(0)
-  await expect(page.locator('.metrics')).not.toContainText('kcal')
-  await page.evaluate(() => document.fonts.ready)
-  for (const [width, height] of [
-    [320, 680],
-    [390, 844],
-    [1024, 840],
-    [1440, 900],
+  await bar.click()
+  await button(page, 'Edit label').click()
+  await expect(shelfInput(page)).toHaveValue('')
+  await button(page, 'Close').click()
+  for (const [amount, delta] of [
+    ['1.19', '−€0.01'],
+    ['1.20', 'Same'],
+    ['1.21', '+€0.01'],
   ]) {
-    await page.setViewportSize({ width, height })
-    await price(page).fill('')
-    const baseline = await positions(page, 'outer')
-    const compact = (await page.locator('.slab').boundingBox())!
-    const unpriced = (await page.locator('.answer').boundingBox())!
-    expect(unpriced.height).toBeGreaterThanOrEqual(44)
-    const verdict = (await page.locator('.verdict').boundingBox())!
-    expect(Math.abs(verdict.y + verdict.height / 2 - unpriced.y - unpriced.height / 2)).toBeLessThan(4)
-    for (const [value, result] of [
-      ['1.', 'Pay up to'],
-      ['1.19', 'cheaper'],
-      ['1.20', 'Same cost'],
-      ['1.21', 'more'],
-      ['10', 'more'],
-      ['', 'Pay up to'],
-    ]) {
-      await price(page).fill(value)
-      await expect(page.locator('.verdict')).toContainText(result)
-      expect(await positions(page, 'outer'), width + ' at ' + value).toEqual(baseline)
-      if (value === '1.20') {
-        const last = (await page.locator('.win').boundingBox())!
-        const full = (await page.locator('.slab').boundingBox())!
-        expect(full.height - compact.height).toBe(last.height)
-      }
-    }
+    await setPrice(page, amount)
+    await tub.click()
+    await expect(bar.locator('.pack')).toHaveText('Pay up to €1.20')
+    await expect(bar.locator('.delta')).toHaveText(delta)
+    await bar.click()
   }
-  await price(page).fill('1.20')
-  await page.getByRole('slider').press('ArrowLeft')
-  await expect(price(page)).toHaveValue('1.19')
-  await expect(page.locator('.verdict')).toContainText('cheaper')
-  await expect(page.locator('.win')).toContainText('Break-even price')
-  await expect(page.locator('.win')).toContainText('€1.20')
-  await page.locator('.win').click()
-  await expect(price(page)).toHaveValue('1.19')
   expect(dialogs).toEqual([])
 })
 
@@ -109,24 +84,19 @@ test('temporary packs survive a reload and barcode reuse but only explicitly sav
   context,
 }) => {
   await scan(page, yogurt)
-  await price(page).fill('3.00')
+  await setPrice(page, '3')
   await scan(page, theBar)
-  await expect(page.locator('.against')).toContainText('Plain yogurt')
   await expect(page.locator('main[title="Ready offline"]')).toBeAttached()
   await context.setOffline(true)
   await page.reload()
-  await expect(page.locator('.dial h1')).toHaveText('Cocoa bar')
-  await expect(page.locator('.slab,.scoreboard')).toHaveCount(0)
-  await expect(page.getByRole('button', { name: /^Compare against Plain yogurt/ })).toBeVisible()
+  await expect(activeRow(page).locator('.name')).toHaveText('Cocoa bar')
+  await expect(page.locator('.ranked')).toHaveCount(2)
   await scan(page, yogurt)
-  await expect(price(page)).toHaveValue('3.00')
+  await expect(activeRow(page).locator('.shelf')).toHaveText('€3.00')
+  await button(page, 'Edit label').click()
   await button(page, 'Save product').click()
-  await expect(page.locator('.price-caption')).toContainText('Saved')
-  await button(page, 'My Products').click()
-  await expect(page.locator('.product-row')).toHaveCount(2)
-  await expect(page.getByRole('dialog')).toContainText('This trip')
-  await expect(page.getByRole('dialog')).toContainText('24 hours')
-  await button(page, 'Close').click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.locator('.ranked')).toHaveCount(2)
   await button(page, 'Settings').click()
   const file = page.waitForEvent('download')
   await button(page, 'Export backup').click()
@@ -138,12 +108,12 @@ test('temporary packs survive a reload and barcode reuse but only explicitly sav
   await button(page, 'Close').click()
   await page.clock.install()
   await page.clock.fastForward(24 * 60 * 60 * 1000 + 1000)
-  await button(page, 'My Products').click()
-  await expect(page.locator('.product-row')).toHaveCount(2)
+
+  await expect(page.locator('.ranked')).toHaveCount(2)
   await page.reload()
-  await expect(page.locator('.dial h1')).toHaveText('Plain yogurt')
+  await expect(activeRow(page).locator('.name')).toHaveText('Plain yogurt')
   await expectSoloFooter(page)
-  await expect(page.locator('.ranked')).toHaveCount(0)
+  await expect(page.locator('.ranked')).toHaveCount(1)
   await openSearch(page)
   await expect(page.locator('.product-row')).toHaveCount(1)
   await expect(page.locator('.product-row')).toContainText('Plain yogurt')
@@ -152,18 +122,16 @@ test('temporary packs survive a reload and barcode reuse but only explicitly sav
 
 test('cancelling a full label leaves a temporary comparison intact', async ({ page }) => {
   await scan(page, yogurt)
-  await price(page).fill('3.00')
+  await setPrice(page, '3.00')
   await scan(page, theBar)
-  await expect(page.locator('.against')).toContainText('Plain yogurt')
-  await price(page).fill('1.19')
+  await setPrice(page, '1.19')
   await button(page, 'Add product').click()
   await button(page, 'Enter manually').click()
   await button(page, 'Full label').click()
   await button(page, 'Close').click()
-  await expect(price(page)).toHaveValue('1.19')
-  await expect(page.locator('.verdict')).toContainText('cheaper')
+  await expect(activeRow(page).locator('.shelf')).toHaveText('€1.19')
+  await expect(row(page, 'Plain yogurt').locator('.delta')).toHaveText('+€0.01')
 })
-
 test('keeps printed servings after editing, saving and reopening a counted pack', async ({ page }) => {
   await button(page, 'Add first product').click()
   await button(page, 'Enter manually').click()
@@ -171,21 +139,18 @@ test('keeps printed servings after editing, saving and reopening a counted pack'
   await page.getByLabel('Protein (g)', { exact: true }).fill('10')
   await page.getByLabel('Servings in pack').fill('2')
   await button(page, 'Use label').click()
-  await price(page).fill('1.20')
-  await button(page, 'Save product').click()
-  await expect(page.locator('.price-caption')).toHaveText('Saved')
+  await setPrice(page, '1.20', 'Save product')
   await page.reload()
-  await expect(page.locator('.metrics')).toContainText('1.25 packs')
+  await expect(activeRow(page)).toContainText('1.25 packs')
   await button(page, 'Edit label').click()
   await page.getByLabel('Usable grams').fill('50')
   await page.getByLabel('Name', { exact: true }).fill('Snack')
   await page.getByLabel('Energy (kcal)').fill('100')
-  await button(page, 'Save details').click()
-  // The dial previews draft values before the write completes. Wait for the editor to close.
+  await button(page, 'Save changes').click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  await expect(page.locator('.metrics')).toContainText('250 kcal')
-  await expect(page.locator('.metrics')).toContainText('63 g')
+  await expect(activeRow(page)).toContainText('250 kcal')
+  await expect(activeRow(page)).toContainText('63 g')
   await page.reload()
-  await expect(page.locator('.dial h1')).toHaveText('Snack')
-  await expect(page.locator('.metrics')).toContainText('€1.50')
+  await expect(activeRow(page).locator('.name')).toHaveText('Snack')
+  await expect(activeRow(page)).toContainText('€1.50')
 })

@@ -35,23 +35,18 @@ export async function discard(page: Page) {
   await expect(page.getByRole('dialog')).toHaveCount(0)
 }
 
-// The shorter guide and full verdict share a center. Within either state check every row.
+// Compare stable geometry by product identity, including absolute number anchors.
+// A badge can grow toward the left but cannot move the number to its right.
 export function positions(page: Page, scope: 'outer' | 'all' = 'all') {
   const regions =
-    '.price-box, .price-caption, .price-ruler, .result-unit, .slab, .against, .scoreboard, .scoreboard .picker, .segments, .scope, .rank-pair, .rank-current, .rank-reference, .versus, .reference-rank, .rank-list, .ranked, .rank-number, .offer-actions'
-  const details = scope === 'all' ? ', .answer, .verdict, .answer small, .win' : ''
-  return page.locator(regions + details).evaluateAll(
-    (elements, scope) =>
-      elements.map((el) => {
-        const { x, y, width, height } = el.getBoundingClientRect()
-        // "Saved" and "From …" hug their text, but must keep the same center and height.
-        if (el.matches('.price-caption')) return [Math.round(2 * x + width) / 2, y, height]
-        if (scope === 'outer' && el.matches('.slab')) return [x, y + height / 2, width]
-        if (scope === 'outer' && el.matches('.against'))
-          return [x, y - el.parentElement!.getBoundingClientRect().y, width, height]
-        return [x, y, width, height]
-      }),
-    scope,
+    '.dial, .target, .target strong, .gear, .protein-ruler, .scoreboard, .rank-head, .rank-list, .ranked, .rank-number, .identity, .row-title, .pack-facts, .pack, .numbers, .bill, .calories, .portion, .offer-actions, .offer-actions button'
+  const details = scope === 'all' ? ', .rank-head .picker, .rank-head .scope, .cost, .kcal' : ''
+  return page.locator(regions + details).evaluateAll((elements) =>
+    elements.map((el) => {
+      const { x, y, width, height, right } = el.getBoundingClientRect()
+      const anchor = el.matches('.cost,.kcal') ? [right, y + height / 2] : [x, y, width, height]
+      return [el.closest('.ranked')?.getAttribute('data-id'), el.classList[0], ...anchor]
+    }),
   )
 }
 

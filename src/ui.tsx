@@ -1,9 +1,9 @@
 import { Button } from '@/components/ui/button'
 import { useEffect, useRef, type ReactNode } from 'react'
-import { ChevronDown, Star, Target, X } from 'lucide-react'
-import type { Data, Product, Settings, Sort } from './model'
+import { ChevronDown, Star, X } from 'lucide-react'
+import type { Data, Product, Sort } from './model'
 import { remove } from './draft'
-import { metrics, packPrice } from './math'
+import { packPrice } from './math'
 import { decimalText, moneyFromCents, money, type Exchange } from './money'
 
 type SheetProps = {
@@ -45,43 +45,13 @@ export function Sheet({ title, close, children, footer }: SheetProps) {
     </dialog>
   )
 }
-export function TargetPicker({ target, change }: { target: number; change: (n: number) => void }) {
-  return (
-    <label className="picker target">
-      <Target size={17} />
-      {target} g protein
-      <ChevronDown size={15} />
-      <select aria-label="Protein target" value={target} onChange={(e) => change(Number(e.target.value))}>
-        {Array.from({ length: 11 }, (_, i) => (
-          <option key={i} value={10 + i * 5}>
-            {10 + i * 5} g protein
-          </option>
-        ))}
-      </select>
-    </label>
-  )
-}
 export const sorts = { cost: 'Cost', calories: 'Calories', balanced: 'Balanced' }
-export function SortPicker({
-  sort,
-  change,
-  label = 'Sort by',
-}: {
-  sort: Sort
-  change: (sort: Sort) => void
-  label?: string
-}) {
+export function SortPicker({ sort, change }: { sort: Sort; change: (sort: Sort) => void }) {
   return (
     <label className="picker">
-      {label === 'Rank by' ? (
-        'By ' + sorts[sort].toLowerCase()
-      ) : (
-        <>
-          {label} <strong>{sorts[sort]}</strong>
-        </>
-      )}
+      By {sorts[sort].toLowerCase()}
       <ChevronDown size={16} />
-      <select aria-label={label} value={sort} onChange={(e) => change(e.target.value as Sort)}>
+      <select aria-label="Rank by" value={sort} onChange={(e) => change(e.target.value as Sort)}>
         {Object.entries(sorts).map(([v, n]) => (
           <option key={v} value={v}>
             {n}
@@ -103,16 +73,6 @@ export const day = (date: string | null) =>
 export const catName = (data: Data, id: number) =>
   data.categories.find((c) => c.id === id)?.name ?? 'Choose category'
 export const decimal = (n: number, digits = 1) => decimalText(n, digits)
-export const metric = (p: Product, s: Settings, fx: Exchange) => {
-  const m = metrics(p, s.targetGrams, s.weights, fx)
-  return s.sort === 'cost'
-    ? money(m.cost, fx.currency)
-    : s.sort === 'calories'
-      ? Number.isFinite(m.calories)
-        ? decimal(m.calories, 0) + ' kcal'
-        : '—'
-      : decimal(m.utility, 2)
-}
 export function packLabel(p: Product, fx: Exchange, includeOriginal = false) {
   const original = moneyFromCents(p.priceCents, p.priceCurrency)
   const amount = packPrice(p, fx)

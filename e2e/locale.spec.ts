@@ -1,3 +1,4 @@
+import { activeRow, enterPack, shelfInput } from './labels'
 import { expect, test } from '@playwright/test'
 
 test.beforeEach(async ({ page }) => {
@@ -5,48 +6,31 @@ test.beforeEach(async ({ page }) => {
   await page.goto('/')
 })
 
-for (const [locale, currency, entry, formatted, afterTick] of [
-  ['de-CH', 'CHF', '3,5', '3.50', '3.51'],
-  ['fr-CA', 'CAD', '3.5', '3,50', '3,51'],
-  ['en-NZ', 'NZD', '3,5', '3.50', '3.51'],
-  ['ja-JP', 'JPY', '350', '350', '351'],
+for (const [locale, currency, entry, formatted] of [
+  ['de-CH', 'CHF', '3,5', '3.50'],
+  ['fr-CA', 'CAD', '3.5', '3,50'],
+  ['en-NZ', 'NZD', '3,5', '3.50'],
+  ['ja-JP', 'JPY', '350', '350'],
 ]) {
   test.describe(locale, () => {
     test.use({ locale })
-    test('the sample, price field and ruler use the regional currency and number format', async ({
-      page,
-    }) => {
-      const field = page.getByLabel('Offer price', { exact: true })
-      const slider = page.getByRole('slider', { name: 'Adjust offer price' })
+    test('the sample, pack and editor use the regional currency and number format', async ({ page }) => {
       await page.getByRole('button', { name: 'Settings' }).click()
       await expect(page.getByRole('combobox', { name: 'Currency' })).toHaveValue(currency)
       await page.getByRole('button', { name: 'Close', exact: true }).click()
-      await expect(field).toHaveValue(currency === 'JPY' ? /^\d+$/ : /^\d+[.,]\d{2}$/)
-      await page.evaluate(() => document.fonts.ready)
-      const positions = () =>
-        page
-          .locator('.price-ruler,.result-unit,.slab,.against,.offer-actions')
-          .evaluateAll((nodes) =>
-            nodes.map((node) => [node.getBoundingClientRect().y, node.getBoundingClientRect().height]),
-          )
-      await expect(page.locator('.scoreboard,.ranked')).toHaveCount(0)
-      await expect(page.locator('.against')).not.toContainText(new RegExp(afterSymbol(currency)))
-      await page.locator('.answer').click()
-      await expect(page.getByRole('dialog')).toContainText(
-        new RegExp(afterSymbol(currency) + (currency === 'JPY' ? '150' : '1[.,]50')),
+
+      const prefix = afterSymbol(currency)
+      const bar = page.locator('.ranked').filter({ hasText: 'Protein bar' })
+      await expect(bar.locator('.shelf')).toHaveText(
+        new RegExp(prefix + (currency === 'JPY' ? '150' : '1[.,]50')),
       )
-      await page.getByRole('button', { name: 'Close', exact: true }).click()
-      const initial = await positions()
-      await field.fill(entry)
-      await field.blur()
-      await expect(field).toHaveValue(formatted)
-      await expect(slider).toHaveAttribute(
-        'aria-valuetext',
-        new RegExp(afterSymbol(currency) + formatted.replace('.', '\\.')),
+      await enterPack(page, 'Arla Skyr Natur', entry)
+      await expect(activeRow(page).locator('.shelf')).toHaveText(
+        new RegExp(prefix + formatted.replace('.', '\\.')),
       )
-      await slider.press('ArrowRight')
-      await expect(field).toHaveValue(afterTick)
-      expect(await positions()).toEqual(initial)
+      await page.getByRole('button', { name: 'Edit label' }).click()
+      await expect(shelfInput(page)).toHaveAccessibleName('Shelf price (' + currency + ')')
+      await expect(shelfInput(page)).toHaveValue(formatted)
     })
   })
 }

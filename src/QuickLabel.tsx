@@ -15,7 +15,6 @@ type Props = {
   capture?: Draft
   loading: boolean
   cancelLookup: () => void
-  hasReference: boolean
   settings: Settings
   onCurrency: (value: Currency) => void
   onAccept: (draft: Draft) => void
@@ -27,7 +26,6 @@ export default function QuickLabel({
   capture,
   loading,
   cancelLookup,
-  hasReference,
   settings,
   onCurrency,
   onAccept,
@@ -197,7 +195,7 @@ export default function QuickLabel({
             inputMode={places(currency) ? 'decimal' : 'numeric'}
             value={price}
             disabled={currencyPending}
-            placeholder={hasReference ? 'Leave blank to see what to pay' : 'Optional'}
+            placeholder="Optional"
             aria-invalid={badPrice}
             onChange={(event) => setPrice(event.target.value)}
           />

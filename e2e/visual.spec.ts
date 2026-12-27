@@ -1,4 +1,4 @@
-import { enterPack } from './labels'
+import { activeRow, enterPack, shelfInput } from './labels'
 import { test, expect, type Page } from '@playwright/test'
 import { join } from 'node:path'
 
@@ -27,7 +27,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
         const overflow = await page.evaluate(() => document.body.scrollWidth - innerWidth)
         expect.soft(overflow, name + ' ' + width).toBeLessThanOrEqual(0)
         if (name === 'comparison' && width === 390) {
-          const box = await page.getByText('2 of 4').boundingBox()
+          const box = await activeRow(page).boundingBox()
           expect(box!.y + box!.height).toBeLessThan(height - 66)
         }
         await page.screenshot({
@@ -40,44 +40,29 @@ for (const colorScheme of ['light', 'dark'] as const) {
       }
     }
     await review('launch')
-    const price = page.getByLabel('Offer price', { exact: true })
-    for (const [name, value, action] of [
-      ['Arla Der Cremige', '1.99', 'Save product'],
-      ['ja! Skyr Natur', '1.29', 'Make preferred'],
-      ['Speisequark', '1.19', 'Save product'],
-    ]) {
-      await enterPack(page, name)
-      if (name === 'Arla Der Cremige') await review('solo')
-      await price.fill(value)
-      await button(page, action).click()
-      await expect(page.locator('.price-caption')).toHaveText('Saved')
-    }
+    await enterPack(page, 'Arla Der Cremige', '1.99', 'Save product')
+    await review('solo')
+    await enterPack(page, 'ja! Skyr Natur', '1.29', 'Save product')
+    await button(page, 'Make preferred').click()
+    await expect(button(page, 'Unset preferred')).toBeVisible()
+    await enterPack(page, 'Speisequark', '1.19', 'Save product')
     await enterPack(page)
     await review('entry')
-    await price.fill('1.99')
+    await button(page, 'Edit label').click()
+    await shelfInput(page).fill('1.10')
     await review('edit')
-    await price.fill('1.10')
-    await price.blur()
-    await review('inline-rankings')
-    await page.getByRole('button', { name: /Compare against ja! Skyr Natur/ }).click()
+    await button(page, 'Use label').click()
     await review('comparison')
-    await page.locator('.answer').click()
+    await activeRow(page).click()
     await review('details')
     await button(page, 'Close').click()
-    await page.getByRole('button', { name: /Compare against ja! Speisequark/ }).click()
+    await page.locator('.ranked').filter({ hasText: 'ja! Skyr Natur' }).click()
     await review('switched-comparison')
-    await button(page, 'My Products').click()
-    await review('collection')
-    await button(page, 'Close').click()
     await button(page, 'Settings').click()
     await review('settings')
     await button(page, 'Close').click()
-    await button(page, 'Save product').click()
-    await expect(page.locator('.price-caption')).toHaveText('Saved')
-    await expect(page.locator('.save-feedback')).toHaveCount(0)
-    await price.fill('0.78')
-    await price.blur()
-    await review('trial')
+    await page.getByRole('slider').press('PageUp')
+    await expect(page.locator('.target strong')).toHaveText('35')
     await context.setOffline(true)
     await page.reload()
     await expect(page.getByTitle('Ready offline')).toBeVisible()
