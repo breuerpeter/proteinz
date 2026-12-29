@@ -56,18 +56,21 @@ export function useCollection() {
         if (accepted.some(Boolean)) setError('')
         return accepted
       } catch (e) {
-        let failure = (e as Error).message || 'Cannot save. Export a backup and check available storage.'
+        let failure = e as Error
         if (e instanceof ConflictError) {
           try {
             update({ stored: await load() })
             continue
-          } catch {
-            failure = 'Could not reload your products. Try again.'
+          } catch (again) {
+            failure =
+              again instanceof UnreadableError
+                ? again
+                : new Error('Could not reload your products. Try again.')
           }
         }
         update({ queue: state.current.queue.slice(batch.length) })
-        if (e instanceof UnreadableError) setUnreadable(true)
-        else setError(failure)
+        if (failure instanceof UnreadableError) setUnreadable(true)
+        else setError(failure.message || 'Cannot save. Export a backup and check available storage.')
         return batch.map(() => undefined)
       }
     }

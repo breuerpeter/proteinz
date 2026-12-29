@@ -4,10 +4,10 @@ type Place = { selected?: string; filter?: number; scroll?: number }
 
 const list = () => document.querySelector('.rank-list')
 
-/** Reload into another version and continue at the same place in the list, or at the one given without a list. */
-export function reloadInPlace(place: Place) {
+/** Reload into another version and continue at the same place in the list. */
+export function reloadInPlace(place: Omit<Place, 'scroll'>) {
   try {
-    sessionStorage.setItem(key, JSON.stringify({ ...place, scroll: list()?.scrollTop ?? place.scroll }))
+    sessionStorage.setItem(key, JSON.stringify({ ...place, scroll: list()?.scrollTop }))
   } catch {
     // Without it the list starts at the top, as on any launch.
   }

@@ -1,17 +1,17 @@
 import { Button } from '@/components/ui/button'
 import { useState } from 'react'
+import type { Update } from './offline'
 import { exportStored } from './storage'
 import './offer.css'
 
 type Props = {
-  /** An update is being looked for or installed. The page reloads by itself once it is there. */
-  searching: boolean
-  online: boolean
+  /** The page reloads by itself once there is one. */
+  update: Update
   startEmpty: () => void
 }
 
 /** Takes the place of the list while only another version can open it. It must never look like a first run. */
-export default function Unreadable({ searching, online, startEmpty }: Props) {
+export default function Unreadable({ update, startEmpty }: Props) {
   const [failed, setFailed] = useState(false)
   return (
     <main className="offer" data-first="">
@@ -19,9 +19,9 @@ export default function Unreadable({ searching, online, startEmpty }: Props) {
         <div className="hello">
           <h1>Your products are safe, but this version can’t open them</h1>
           <p role="status">
-            {!online
+            {update === 'offline'
               ? 'Connect to the internet to get an update.'
-              : searching
+              : update === 'searching' || update === 'ready'
                 ? 'Looking for an update…'
                 : 'There is no update yet. proteinz looks again each time you open it.'}
           </p>

@@ -139,18 +139,17 @@ function App() {
     return () => window.removeEventListener('hashchange', read)
   }, [])
   const idle = !task && !incoming && !sheet && !ticked && !undo && !busy && !temporary && !error
-  const update = () => reloadInPlace({ selected: selected ?? undefined, filter, scroll: place.scroll })
-  // Another copy has updated and moved the data on. Nothing here can be saved any more, so follow it.
-  const outdated = unreadable && !temporary && !!data
+  const home = data?.products.find((p) => p.id === selected) ?? data?.products.at(-1)
+  // Another tab can delete the selected product or move it out of the category in view. Then show all.
+  const category = home?.category === filter ? filter : undefined
+  const update = () => reloadInPlace({ selected: home?.id, filter: category })
   const offline = useOffline({
     isIdleHome: () => idle && !document.querySelector('dialog[open], input:focus, select:focus'),
     stuck: unreadable && !data,
     reload: update,
   })
-  const follow = useEffectEvent(update)
-  useEffect(() => {
-    if (outdated && idle) follow()
-  }, [outdated, idle])
+  // Another copy has updated and moved the data on. Nothing can be saved here until this one updates too.
+  const outdated = unreadable && !temporary
   // The list first reveals the selected product, so this has to come after it.
   const opened = !!data
   useLayoutEffect(() => {
@@ -162,24 +161,17 @@ function App() {
     [...(data?.products ?? []), ...editing].filter((p) => p.priceCents).map((p) => p.priceCurrency),
     online,
   )
-  if (unreadable && !data)
-    return (
-      <Unreadable
-        searching={offline.update === 'searching' || offline.update === 'ready'}
-        online={online}
-        startEmpty={collection.startEmpty}
-      />
-    )
+  if (unreadable && !data) return <Unreadable update={offline.update} startEmpty={collection.startEmpty} />
   if (!data || !saved) return <main role="status">Opening your products…</main>
   const { products, settings } = data
-  const home = products.find((p) => p.id === selected) ?? products.at(-1)
-  // Another tab can delete the selected product or move it out of the category in view. Then show all.
-  const category = home?.category === filter ? filter : undefined
 
-  function select(p?: Product) {
-    setSelected(p?.id ?? null)
+  function choose(id: string | null) {
+    setSelected(id)
     // A temporary list must not change what a later launch finds.
-    if (!temporary) rememberSelection(p?.id ?? null)
+    if (!temporary) rememberSelection(id)
+  }
+  function select(p?: Product) {
+    choose(p?.id ?? null)
     if (p && p.category !== category) setFilter(undefined)
   }
   function go(next?: Task) {
@@ -193,7 +185,7 @@ function App() {
     setError('')
     tick(undefined)
     setSheet(next)
-    if (next === 'settings') offline.look()
+    if (next === 'settings') offline.check()
   }
   function close() {
     if (!task) return
@@ -389,9 +381,9 @@ function App() {
   const failure = outdated ? (
     <div className="notice" role="alert" ref={reveal}>
       proteinz was updated in another window, so nothing can be saved here any more. Reload to continue.
-      Unsaved input will be lost.
+      {task && ' Unsaved input will be lost.'}
       <div className="line">
-        <Button variant="outline" onClick={update}>
+        <Button type="button" variant="outline" onClick={update}>
           Reload
         </Button>
       </div>
@@ -405,7 +397,7 @@ function App() {
   )
   function conflict(task: Extract<Task, { draft: Draft }>) {
     const { p, base } = task.draft
-    if (!base || busy) return
+    if (!base || busy || outdated) return
     const now = saved!.products.find((row) => row.id === p.id)
     if (now && (task.view === 'price' ? samePrice : sameRecord)(now, base)) return
     const mine = task.view === 'price' && now ? { ...now, ...pick(p) } : p
@@ -548,7 +540,7 @@ function App() {
             </div>
           )
         }
-        notices={!task && !sheet && !incoming && !(outdated && idle) && failure}
+        notices={!task && !sheet && !incoming && failure}
         setTarget={(update) =>
           void write((data) => ({
             ...data,
@@ -569,10 +561,7 @@ function App() {
           setFilter(next)
           if (next !== undefined && home?.category !== next) {
             const first = leader(data, next)
-            if (first) {
-              setSelected(first.id)
-              rememberSelection(first.id)
-            }
+            if (first) choose(first.id)
           }
         }}
         scan={() => go({ view: 'scan' })}
@@ -621,7 +610,6 @@ function App() {
           rates={notice}
           retryOffline={offline.failed ? offline.retry : undefined}
           update={offline.update}
-          online={online}
           data={data}
           write={write}
           close={() => setSheet(undefined)}

@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
-import { activeRow, addPack, drag, row, rows, typePrice } from './labels'
-import { button, comeBack, dialog, expectFirstRun, expectReady, prompts } from './navigation'
+import { activeRow, addPack, backup, drag, openLabel, restore, row, rows, typePrice } from './labels'
+import { button, comeBack, dialog, expectFirstRun, expectReady, field, prompts } from './navigation'
 import { withReleases } from './releases'
 
 type Row = { schemaVersion: number; revision: number; data: { products: object[] } }
@@ -155,7 +155,10 @@ test('offline the app asks for a connection, then updates as soon as there is on
   )
 })
 
-test('an open list that another copy has moved on updates by itself', async ({ page, baseURL }) => {
+test('an open list that another copy has moved on says so, and updates on the next return', async ({
+  page,
+  baseURL,
+}) => {
   await withReleases(
     baseURL!,
     async (url, deploy) => {
@@ -164,15 +167,82 @@ test('an open list that another copy has moved on updates by itself', async ({ p
       await record(page, 'collection', released(3))
       await page.reload()
       await expect(rows(page)).toHaveCount(3)
+      await field(page, 'Rank by').focus()
       await record(page, 'collection', newer)
       deploy('valid')
-      // Reads the list again, but does not look for an ordinary update.
+      // A list in use never reloads by itself, not even while nothing but a picker has the focus.
       await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+      const alert = page.getByRole('alert')
+      await expect(alert).toContainText('proteinz was updated in another window')
+      await comeBack(page)
+      await page.waitForTimeout(1500)
+      await expect(page).toHaveTitle('proteinz')
+      await expect(alert.getByRole('button', { name: 'Reload' })).toBeVisible()
+      await field(page, 'Rank by').blur()
+      await comeBack(page)
       await expect(page).toHaveTitle('proteinz v2', { timeout: 10000 })
       await expect(rows(page)).toHaveCount(3)
     },
     { head: readsNewer },
   )
+})
+
+test('Enter in a label never reloads onto newer data', async ({ page }) => {
+  await page.goto('/')
+  await expectReady(page)
+  await openLabel(page)
+  const protein = dialog(page).getByLabel(/^Protein/)
+  await protein.fill('21')
+  await record(page, 'collection', newer)
+  await comeBack(page)
+  await expect(dialog(page).getByRole('alert')).toContainText('proteinz was updated in another window')
+  await page.evaluate(() => Object.assign(window, { same: true }))
+  await protein.press('Enter')
+  // Time for a reload that must not start.
+  await page.waitForTimeout(500)
+  expect(await page.evaluate(() => 'same' in window)).toBe(true)
+})
+
+test('a change that meets a newer version while it is retried asks for a reload', async ({ page }) => {
+  await page.goto('/')
+  await expectReady(page)
+  await record(page, 'collection', released(3))
+  await page.reload()
+  await record(page, 'collection', { ...released(3), revision: 5 })
+  // The change reads that revision and has to load the list again. By then a newer version has stored its own.
+  await page.evaluate((newer) => {
+    const { get } = IDBObjectStore.prototype
+    IDBObjectStore.prototype.get = function (key) {
+      IDBObjectStore.prototype.get = get
+      this.transaction.db.transaction(this.name, 'readwrite').objectStore(this.name).put(newer, 'collection')
+      return get.call(this, key)
+    }
+  }, newer)
+  await drag(row(page, 'Protein bars'), 100)
+  await expect(page.getByRole('alert')).toContainText('proteinz was updated in another window')
+  expect(await record(page, 'collection')).toEqual(newer)
+})
+
+test('newer data outranks a conflict with another copy', async ({ page }) => {
+  await page.goto('/')
+  await expectReady(page)
+  await record(page, 'collection', released(3))
+  await page.reload()
+  await row(page, 'Protein bars').click()
+  await page.locator('.dock-product').click()
+  await typePrice(page, '99')
+  const changed = released(3)
+  const products = changed.data.products as { name: string; priceCents: number }[]
+  products.find(({ name }) => name === 'Protein bars')!.priceCents = 555
+  await record(page, 'collection', { ...changed, revision: 5 })
+  await comeBack(page)
+  const alert = dialog(page).getByRole('alert')
+  await expect(alert).toContainText('This product changed in another tab')
+  await record(page, 'collection', newer)
+  await comeBack(page)
+  await expect(alert).toHaveCount(1)
+  await expect(alert).toContainText('proteinz was updated in another window')
+  await expect(page.locator('.till')).toHaveText('€0.99')
 })
 
 for (const activated of [false, true])
@@ -237,6 +307,11 @@ test('the app stays usable without the saved products and never replaces them', 
   expect(above!.y + above!.height).toBeLessThanOrEqual(first!.y)
   await row(page, 'Pack 1').click()
   await expect(activeRow(page)).toContainText('Pack 1')
+  // Choosing a category selects a product too.
+  await restore(page, backup(['p01', 'p02'], { patch: { p01: { category: 0 }, p02: { category: 1 } } }))
+  await field(page, 'Category').selectOption('0')
+  await expect(rows(page)).toHaveCount(1)
+  expect(await lastProduct()).toBe('saved')
   // A reset here clears only the temporary list, not what is waiting for a later version.
   await record(page, 'before-upgrade', released(2))
   page.once('dialog', (d) => d.accept())

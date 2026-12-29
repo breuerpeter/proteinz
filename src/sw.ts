@@ -34,10 +34,10 @@ async function ensureShell() {
   }
 }
 
-/** Older copies load their own files until they update. Drop those once a single copy of this version is open. */
-async function dropOldFiles(script: string) {
+/** Older copies load their own files until they update. Drop those once a single copy, of this version, is open. */
+async function dropOldFiles() {
   const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
-  if (windows.length > 1 || !shell.getCacheKeyForURL(script)) return
+  if (windows.length > 1) return
   const cache = await caches.open(shell.strategy.cacheName)
   const stored = await cache.keys()
   // An update that is arriving or waiting has put its files in the same cache. It cannot take over unseen:
@@ -47,14 +47,29 @@ async function dropOldFiles(script: string) {
   await Promise.all(stored.filter(({ url }) => !current.has(url)).map((request) => cache.delete(request)))
 }
 
+/** Tells a page whether all files of this version are here, and whether its own `script` is one of them. */
+async function check(script: string) {
+  const complete = await ensureShell().then(
+    () => true,
+    () => false,
+  )
+  const current = !!shell.getCacheKeyForURL(script)
+  if (complete && current) await dropOldFiles()
+  return { complete, current }
+}
+
+// A page talks to the worker of a later version too. So every later worker must keep answering these messages.
 self.addEventListener('message', (event) => {
-  if (event.data === 'APPLY_UPDATE') event.waitUntil(self.skipWaiting())
-  else if (event.data === 'CHECK_SHELL') {
+  const { data, ports } = event
+  if (data === 'APPLY_UPDATE') event.waitUntil(self.skipWaiting())
+  else if (data?.type === 'CHECK')
+    event.waitUntil(check(data.script).then((answer) => ports[0].postMessage(answer)))
+  // Releases up to b226287 ask only for the files.
+  else if (data === 'CHECK_SHELL')
     event.waitUntil(
       ensureShell().then(
-        () => event.ports[0].postMessage(true),
-        () => event.ports[0].postMessage(false),
+        () => ports[0].postMessage(true),
+        () => ports[0].postMessage(false),
       ),
     )
-  } else if (event.data?.type === 'DROP_OLD_FILES') event.waitUntil(dropOldFiles(event.data.script))
 })

@@ -312,8 +312,9 @@ test('Settings names the version and says whether an update is waiting', async (
     await context.setOffline(true)
     await open()
     await expect(version).toContainText('Checks for updates when you are online')
-    await close()
     await context.setOffline(false)
+    await expect(version).toContainText('Up to date')
+    await close()
     deploy('broken')
     await open()
     await expect(version).toContainText('Could not get an update')
@@ -412,6 +413,76 @@ test('an update keeps the category, the scroll position and the selected product
     expect(await activeRow(page).getAttribute('data-id')).toBe(selected)
     await page.reload()
     await expect(rows(page)).toHaveCount(16)
+  })
+})
+
+test('an update keeps the product in view even if only another copy has selected one', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await withReleases(baseURL!, async (url, deploy) => {
+    await page.goto(url)
+    await expectReady(page)
+    // A restored list shows its last product without a choice of the shopper.
+    await restore(page, backup(['p01', 'p02', 'p03']))
+    const shown = await activeRow(page).getAttribute('data-id')
+    const second = await context.newPage()
+    await second.goto(url)
+    await rows(second)
+      .and(second.locator(`:not([data-id="${shown}"])`))
+      .first()
+      .click()
+    expect(await activeRow(second).getAttribute('data-id')).not.toBe(shown)
+    await second.close()
+    deploy('valid')
+    await comeBack(page)
+    await expect(page).toHaveTitle('proteinz v2')
+    await expect(rows(page)).toHaveCount(3)
+    expect(await activeRow(page).getAttribute('data-id')).toBe(shown)
+  })
+})
+
+/** Setup fails until the test allows it. */
+const blockSetup = (page: Page) =>
+  page.addInitScript(() => {
+    const { register } = ServiceWorkerContainer.prototype
+    ServiceWorkerContainer.prototype.register = function (...args) {
+      return 'allowed' in window ? register.apply(this, args) : Promise.reject(new Error('blocked'))
+    }
+  })
+const allowSetup = (page: Page) => page.evaluate(() => void Object.assign(window, { allowed: true }))
+
+test('a copy whose setup succeeds only after a release knows that it is not up to date', async ({
+  page,
+  baseURL,
+}) => {
+  await withReleases(baseURL!, async (url, deploy) => {
+    await blockSetup(page)
+    await page.goto(url)
+    await addPack(page, '20')
+    deploy('valid')
+    await button(page, 'Settings').click()
+    await allowSetup(page)
+    await button(page, 'Retry offline setup').click()
+    const version = dialog(page).locator('.version')
+    await expect(version).toContainText('Update ready')
+    await expect(button(page, 'Retry offline setup')).toHaveCount(0)
+    await expect(page).toHaveTitle('proteinz')
+    await button(page, 'Close').click()
+    await comeBack(page)
+    await expect(page).toHaveTitle('proteinz v2')
+  })
+})
+
+test('a copy whose setup failed tries again with the next connection', async ({ page, baseURL }) => {
+  await withReleases(baseURL!, async (url) => {
+    await blockSetup(page)
+    await page.goto(url)
+    await expectFirstRun(page)
+    await allowSetup(page)
+    await page.evaluate(() => window.dispatchEvent(new Event('online')))
+    await expectReady(page)
   })
 })
 
