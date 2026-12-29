@@ -275,3 +275,15 @@ test('a failed offline setup can be retried in Settings and never shows on the f
   await expect(page.locator('main')).not.toContainText('Offline setup')
   await expect(page.locator('main[data-offline]')).toHaveCount(0)
 })
+
+test('a browser without offline support says so and offers no retry', async ({ page }) => {
+  await page.addInitScript(() => {
+    Reflect.deleteProperty(Navigator.prototype, 'serviceWorker')
+  })
+  await comparison(page)
+  await button(page, 'Settings').click()
+  await expect(dialog(page).locator('.version')).toContainText(
+    'This browser can’t check for updates or open proteinz offline.',
+  )
+  await expect(button(page, 'Retry offline setup')).toHaveCount(0)
+})

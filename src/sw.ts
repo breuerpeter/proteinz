@@ -34,10 +34,13 @@ async function ensureShell() {
   }
 }
 
-/** Older copies load their own files until they update. Drop those once a single copy, of this version, is open. */
-async function dropOldFiles() {
+/**
+ * Older copies load their own files until they update. Drop those once the only open copy is the one that asked,
+ * because that one belongs to this version. It can have closed meanwhile and left an older one behind.
+ */
+async function dropOldFiles(asker: string) {
   const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
-  if (windows.length > 1) return
+  if (windows.some(({ id }) => id !== asker)) return
   const cache = await caches.open(shell.strategy.cacheName)
   const stored = await cache.keys()
   // An update that is arriving or waiting has put its files in the same cache. It cannot take over unseen:
@@ -48,22 +51,22 @@ async function dropOldFiles() {
 }
 
 /** Tells a page whether all files of this version are here, and whether its own `script` is one of them. */
-async function check(script: string) {
+async function check(script: string, asker: string) {
   const complete = await ensureShell().then(
     () => true,
     () => false,
   )
   const current = !!shell.getCacheKeyForURL(script)
-  if (complete && current) await dropOldFiles()
+  if (complete && current) await dropOldFiles(asker)
   return { complete, current }
 }
 
 // A page talks to the worker of a later version too. So every later worker must keep answering these messages.
 self.addEventListener('message', (event) => {
-  const { data, ports } = event
+  const { data, ports, source } = event
   if (data === 'APPLY_UPDATE') event.waitUntil(self.skipWaiting())
   else if (data?.type === 'CHECK')
-    event.waitUntil(check(data.script).then((answer) => ports[0].postMessage(answer)))
+    event.waitUntil(check(data.script, (source as Client).id).then((answer) => ports[0].postMessage(answer)))
   // Releases up to b226287 ask only for the files.
   else if (data === 'CHECK_SHELL')
     event.waitUntil(

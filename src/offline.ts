@@ -1,13 +1,16 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 
 /** Whether a newer version exists. */
-export type Update = 'searching' | 'ready' | 'none' | 'offline' | 'failed'
+export type Update = 'searching' | 'ready' | 'none' | 'offline' | 'failed' | 'unsupported'
 type Options = {
   isIdleHome: () => boolean
   /** Only another version can open the stored data. Then nothing on the screen outranks an update. */
   stuck: boolean
   reload: () => void
 }
+
+/** Whether someone is in a field, even while another window has the focus. */
+const inField = () => !!document.activeElement?.matches('input, select')
 
 /** Resolves once a worker has stored its files, to false if it could not. */
 const installed = (worker: ServiceWorker) =>
@@ -48,9 +51,7 @@ export function useOffline({ isIdleHome, stuck, reload }: Options) {
 
   useEffect(() => {
     if (!('serviceWorker' in navigator) || import.meta.env.DEV) {
-      setStatus('failed')
-      // Without a worker every launch comes from the network.
-      setUpdate('none')
+      setUpdate('unsupported')
       return
     }
     const sw = navigator.serviceWorker
@@ -89,7 +90,8 @@ export function useOffline({ isIdleHome, stuck, reload }: Options) {
       if (next && !(await installed(next))) throw new Error('The update could not be stored.')
       if (isOver()) return
       if (next || registration.waiting) return run(isOver)
-      setUpdate('none')
+      // An old copy can find no newer worker because that one is already active, but without all its files.
+      setUpdate(answer?.current ? 'none' : 'failed')
     }
     check.current = () => {
       const turn = ++latest
@@ -101,23 +103,31 @@ export function useOffline({ isIdleHome, stuck, reload }: Options) {
       })
     }
 
-    for (const event of ['pointerdown', 'keydown', 'focusin', 'input', 'click'])
+    for (const event of ['pointerdown', 'keydown', 'input', 'click'])
       window.addEventListener(event, () => (interacted.current = true), { signal, capture: true })
-    document.addEventListener(
-      'visibilitychange',
-      () => {
-        if (document.hidden) return
-        if (canResume()) interacted.current = false
-        check.current()
-      },
-      { signal },
-    )
+    // On a return the browser focuses the last used button again, so only a field shows that someone is busy.
+    window.addEventListener('focusin', () => (interacted.current ||= inField()), { signal })
+    const pause = () => {
+      if (document.hidden) return
+      if (canResume() && !inField()) interacted.current = false
+      check.current()
+    }
+    document.addEventListener('visibilitychange', pause, { signal })
+    // A window beside another one stays visible all the time. A click that returns to it already uses the list,
+    // so leaving it counts as well.
+    window.addEventListener('focus', pause, { signal })
+    window.addEventListener('blur', pause, { signal })
     sw.addEventListener('controllerchange', () => check.current(), { signal })
     window.addEventListener('online', () => check.current(), { signal })
     window.addEventListener('offline', () => check.current(), { signal })
     check.current()
     return () => abort.abort()
   }, [])
+
+  // The products can turn out to need another version only after the check at launch.
+  useEffect(() => {
+    if (stuck) check.current()
+  }, [stuck])
 
   return {
     ready: status === 'ready',

@@ -4,6 +4,16 @@ import type { Update } from './offline'
 import { exportStored } from './storage'
 import './offer.css'
 
+const none = 'There is no update yet. proteinz looks again each time you open it.'
+const updates: Record<Update, string> = {
+  searching: 'Looking for an update…',
+  ready: 'Looking for an update…',
+  offline: 'Connect to the internet to get an update.',
+  failed: 'Could not get an update. proteinz tries again each time you open it.',
+  none,
+  unsupported: none,
+}
+
 type Props = {
   /** The page reloads by itself once there is one. */
   update: Update
@@ -18,13 +28,7 @@ export default function Unreadable({ update, startEmpty }: Props) {
       <header className="dial">
         <div className="hello">
           <h1>Your products are safe, but this version can’t open them</h1>
-          <p role="status">
-            {update === 'offline'
-              ? 'Connect to the internet to get an update.'
-              : update === 'searching' || update === 'ready'
-                ? 'Looking for an update…'
-                : 'There is no update yet. proteinz looks again each time you open it.'}
-          </p>
+          <p role="status">{updates[update]}</p>
           <Button className="big lime" onClick={() => exportStored().catch(() => setFailed(true))}>
             Save a copy
           </Button>

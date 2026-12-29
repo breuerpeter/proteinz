@@ -19,6 +19,7 @@ const updates: Record<Update, string> = {
   none: 'Up to date',
   offline: 'Checks for updates when you are online',
   failed: 'Could not get an update. proteinz tries again later.',
+  unsupported: 'This browser can’t check for updates or open proteinz offline.',
 }
 
 type Props = {

@@ -26,7 +26,7 @@ import { listing } from './math'
 import { blank, type Data, type Product, type Sort } from './model'
 import { useOffline } from './offline'
 import Offer, { inView } from './Offer'
-import { reloadInPlace, scrollList, takePlace } from './place'
+import { forgetPlace, savedPlace, savePlace, scrollList } from './place'
 import ProductEditor from './ProductEditor'
 import { accept, type Proposal } from './proposals'
 import QuickLabel, { emptyEntry, typedEntry, type Entry } from './QuickLabel'
@@ -88,7 +88,7 @@ function App() {
   const collection = useCollection()
   const { data, saved, busy, temporary, unreadable, error, setError, write } = collection
   // Where an update interrupted this list.
-  const [place] = useState(takePlace)
+  const [place] = useState(savedPlace)
   const [selected, setSelected] = useState(() => place.selected ?? lastSelection())
   const [filter, setFilter] = useState(place.filter)
   const [task, setTask] = useState<Task>()
@@ -142,9 +142,13 @@ function App() {
   const home = data?.products.find((p) => p.id === selected) ?? data?.products.at(-1)
   // Another tab can delete the selected product or move it out of the category in view. Then show all.
   const category = home?.category === filter ? filter : undefined
-  const update = () => reloadInPlace({ selected: home?.id, filter: category })
+  const update = () => {
+    // Without a list, the place that an earlier version saved still waits for one.
+    if (data) savePlace({ selected: home?.id, filter: category })
+    location.reload()
+  }
   const offline = useOffline({
-    isIdleHome: () => idle && !document.querySelector('dialog[open], input:focus, select:focus'),
+    isIdleHome: () => idle && !document.querySelector('dialog[open]'),
     stuck: unreadable && !data,
     reload: update,
   })
@@ -153,7 +157,9 @@ function App() {
   // The list first reveals the selected product, so this has to come after it.
   const opened = !!data
   useLayoutEffect(() => {
-    if (opened && place.scroll !== undefined) scrollList(place.scroll)
+    if (!opened) return
+    if (place.scroll !== undefined) scrollList(place.scroll)
+    forgetPlace()
   }, [opened, place])
   const editing = task && 'draft' in task ? [task.draft.p] : []
   const { fx, notice } = useRates(
@@ -600,9 +606,12 @@ function App() {
       )}
       {sheet === 'offline' && (
         <Sheet title="You are offline" close={() => setSheet(undefined)}>
-          <p>
-            Your list, the scanner and new labels all work. Looking up an unknown barcode needs a connection.
-          </p>
+          {failure || (
+            <p>
+              Your list, the scanner and new labels all work. Looking up an unknown barcode needs a
+              connection.
+            </p>
+          )}
         </Sheet>
       )}
       {sheet === 'settings' && (

@@ -295,6 +295,124 @@ test('each copy updates by itself, and one with an unsaved price keeps working u
   })
 })
 
+test('an updated copy that closes never takes the files of an older one with it', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  // Looks for open copies so slowly that the one that asked can close meanwhile.
+  const secondWorker = `const { matchAll } = Clients.prototype
+    Clients.prototype.matchAll = async function (...args) {
+      await new Promise((done) => setTimeout(done, 1000))
+      return matchAll.apply(this, args)
+    };`
+  await withReleases(
+    baseURL!,
+    async (url, deploy) => {
+      await page.goto(url)
+      await expectReady(page)
+      await openScan(page)
+      const before = await keptScripts(page)
+      deploy('valid')
+      const second = await context.newPage()
+      await second.goto(url)
+      await expect(second).toHaveTitle('proteinz v2', { timeout: 10000 })
+      await expectReady(second)
+      await comeBack(second)
+      await second.waitForTimeout(300)
+      await second.close()
+      // Time for a deletion that must not start.
+      await page.waitForTimeout(1500)
+      expect(await keptScripts(page)).toEqual(expect.arrayContaining(before))
+      await context.setOffline(true)
+      for (const script of before.filter((name) => !name.includes('/index-') && name.startsWith('/static/')))
+        expect(await load(page, script)).toBe('loaded')
+    },
+    { secondWorker },
+  )
+})
+
+test('a window that stays visible beside another one updates once the focus returns', async ({
+  page,
+  baseURL,
+}) => {
+  await withReleases(baseURL!, async (url, deploy) => {
+    await page.goto(url)
+    await expectReady(page)
+    await restore(page, backup(['p01', 'p02', 'p03']))
+    await rows(page).first().click()
+    const shown = await activeRow(page).getAttribute('data-id')
+    deploy('valid')
+    await page.evaluate(() => {
+      const last = document.activeElement as HTMLElement
+      last.blur()
+      window.dispatchEvent(new Event('focus'))
+      // After the window, the browser focuses the last used element again.
+      last.focus()
+    })
+    await expect(page).toHaveTitle('proteinz v2')
+    expect(await activeRow(page).getAttribute('data-id')).toBe(shown)
+  })
+})
+
+test('a click that returns to a visible window comes first, and leaving that window updates it', async ({
+  page,
+  baseURL,
+}) => {
+  await withReleases(baseURL!, async (url, deploy) => {
+    await page.goto(url)
+    await expectReady(page)
+    await restore(page, backup(['p01', 'p02', 'p03']))
+    deploy('valid')
+    const next = page.locator('.rank-list [data-id]:not([data-selected])').first()
+    const id = await next.getAttribute('data-id')
+    await next.evaluate((row) => {
+      window.dispatchEvent(new Event('focus'))
+      row.querySelector('button')!.click()
+    })
+    await expect(activeRow(page)).toHaveAttribute('data-id', id!)
+    await expect.poll(() => waitingState(page)).toBe('installed')
+    // Time for a reload that must not start.
+    await page.waitForTimeout(500)
+    await expect(page).toHaveTitle('proteinz')
+    await field(page, 'Rank by').focus()
+    await page.evaluate(() => void window.dispatchEvent(new Event('blur')))
+    await page.waitForTimeout(500)
+    await expect(page).toHaveTitle('proteinz')
+    await field(page, 'Rank by').blur()
+    await page.evaluate(() => void window.dispatchEvent(new Event('blur')))
+    await expect(page).toHaveTitle('proteinz v2')
+    await expect(activeRow(page)).toHaveAttribute('data-id', id!)
+  })
+})
+
+test('an older copy never calls itself up to date while the new version misses a file', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await withReleases(baseURL!, async (url, deploy) => {
+    await page.goto(url)
+    await expectReady(page)
+    await openScan(page)
+    deploy('valid')
+    const second = await context.newPage()
+    await second.goto(url)
+    await expect(second).toHaveTitle('proteinz v2', { timeout: 10000 })
+    await expectReady(second)
+    await second.close()
+    deploy('incomplete')
+    await page.evaluate(async () => {
+      for (const name of await caches.keys())
+        await (await caches.open(name)).delete('/maskable.png', { ignoreSearch: true })
+    })
+    await button(page, 'Close').click()
+    await button(page, 'Settings').click()
+    await expect(dialog(page).locator('.version')).toContainText('Could not get an update')
+    await expect(page).toHaveTitle('proteinz')
+  })
+})
+
 test('Settings names the version and says whether an update is waiting', async ({
   page,
   context,

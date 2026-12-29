@@ -4,18 +4,21 @@ import { createServer } from 'node:http'
 
 // A separate localhost origin serves the production output, with controllable release failures.
 // Routing SW installation through Playwright request mocks is not reliable across browsers.
-type Release = 'initial' | 'damaged' | 'broken' | 'valid'
+/** An incomplete release is the valid one after the server has lost a file. */
+type Release = 'initial' | 'damaged' | 'broken' | 'valid' | 'incomplete'
 /** For a test that needs a release to behave differently. */
 type Extra = {
   /** Goes into the page of the valid release. */
   head?: string
   /** Goes into the worker of the first release. */
   firstWorker?: string
+  /** Goes into the worker of the valid release. */
+  secondWorker?: string
 }
 export async function withReleases(
   baseURL: string,
   run: (url: string, deploy: (release: Release) => void) => Promise<void>,
-  { head = '', firstWorker = '' }: Extra = {},
+  { head = '', firstWorker = '', secondWorker = '' }: Extra = {},
 ) {
   let release: Release = 'initial'
   const read = async (path: string) => (await fetch(baseURL + path)).text()
@@ -29,9 +32,11 @@ export async function withReleases(
   const original = await read('/')
   const updated = rename(original).replace('</title>', () => ' v2</title>' + head)
   const scripts = new Map<string, string>()
-  let updatedWorker = rename(worker)
-    .replace(digest(original), digest(updated))
-    .replace(/"revision":"[^"]+","url":"index.html"/, '"revision":"v2","url":"index.html"')
+  let updatedWorker =
+    secondWorker +
+    rename(worker)
+      .replace(digest(original), digest(updated))
+      .replace(/"revision":"[^"]+","url":"index.html"/, '"revision":"v2","url":"index.html"')
   for (const name of names) {
     const before = await read('/static/' + name)
     const after = rename(before)
@@ -40,7 +45,8 @@ export async function withReleases(
   }
   const server = createServer(async (req, res) => {
     const path = req.url ?? '/'
-    if (release === 'valid' && /^\/static\/.*\.js$/.test(path)) {
+    const updating = release === 'valid' || release === 'incomplete'
+    if (updating && /^\/static\/.*\.js$/.test(path)) {
       const script = scripts.get(path)
       res.writeHead(script ? 200 : 404, { 'content-type': 'text/javascript', 'cache-control': 'no-store' })
       return res.end(script)
@@ -53,10 +59,10 @@ export async function withReleases(
     if (path === '/sw.js') {
       const source = await upstream.text()
       if (release === 'broken') res.end(source.replace('maskable.png', 'missing-upgrade.png'))
-      else res.end(release === 'valid' ? updatedWorker : firstWorker + source)
-    } else if (release === 'valid' && (path === '/' || path === '/index.html')) {
+      else res.end(updating ? updatedWorker : firstWorker + source)
+    } else if (updating && (path === '/' || path === '/index.html')) {
       res.end(updated)
-    } else if (path === '/maskable.png' && release === 'damaged') {
+    } else if (path === '/maskable.png' && (release === 'damaged' || release === 'incomplete')) {
       res.end('<html>Unexpected fallback content</html>')
     } else res.end(new Uint8Array(await upstream.arrayBuffer()))
   })

@@ -122,6 +122,9 @@ test('without an update the app says that the products are safe, saves a copy an
       const copy = JSON.parse(readFileSync(await file.path(), 'utf8'))
       expect(copy).toMatchObject({ schemaVersion: 4, ...newer.data })
       expect(await record(page, 'collection')).toEqual(newer)
+      deploy('broken')
+      await comeBack(page)
+      await expect(page.getByRole('status')).toHaveText(/Could not get an update/)
       deploy('valid')
       await comeBack(page)
       await expect(page).toHaveTitle('proteinz v2', { timeout: 10000 })
@@ -185,6 +188,114 @@ test('an open list that another copy has moved on says so, and updates on the ne
     },
     { head: readsNewer },
   )
+})
+
+test('a reload through a version that cannot open the data keeps the place in the list', async ({
+  page,
+  baseURL,
+}) => {
+  await withReleases(
+    baseURL!,
+    async (url, deploy) => {
+      await page.goto(url)
+      await expectReady(page)
+      const keys = Array.from({ length: 16 }, (_, i) => 'p' + String(i + 1).padStart(2, '0'))
+      const patch = Object.fromEntries(keys.map((key, i) => [key, { category: i < 14 ? 0 : 1 }]))
+      await restore(page, backup(keys, { patch }))
+      await field(page, 'Category').selectOption('0')
+      const list = page.locator('.rank-list')
+      await list.evaluate((list) => list.scrollTo(0, 300))
+      await record(page, 'collection', {
+        ...(await record(page, 'collection'))!,
+        schemaVersion: 4,
+        revision: 99,
+      })
+      deploy('valid')
+      await comeBack(page)
+      await page.getByRole('alert').getByRole('button', { name: 'Reload' }).click()
+      await expect(page).toHaveTitle('proteinz v2', { timeout: 10000 })
+      await expect(rows(page)).toHaveCount(14)
+      await expect.poll(() => list.evaluate((list) => list.scrollTop)).toBe(300)
+      // The place counts once.
+      await page.reload()
+      await expect(rows(page)).toHaveCount(16)
+    },
+    { head: readsNewer },
+  )
+})
+
+test('a tap while the products open never holds up the update that they need', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await withReleases(
+    baseURL!,
+    async (url, deploy) => {
+      await page.goto(url)
+      await expectReady(page)
+      await page.keyboard.press('Shift')
+      deploy('valid')
+      await page.evaluate(async () => {
+        const registration = await navigator.serviceWorker.ready
+        await registration.update()
+      })
+      await expect
+        .poll(() => page.evaluate(async () => (await navigator.serviceWorker.ready).waiting?.state))
+        .toBe('installed')
+      await record(page, 'collection', newer)
+      // Storage stays busy until the test lets go, so the next launch waits for its products.
+      await page.evaluate(
+        () =>
+          new Promise<void>((started) => {
+            const open = indexedDB.open('protein-compare')
+            open.onsuccess = () => {
+              const store = open.result.transaction('data', 'readwrite').objectStore('data')
+              const hold = () => {
+                if ('released' in window) return
+                store.get('collection').onsuccess = hold
+                started()
+              }
+              hold()
+            }
+          }),
+      )
+      const second = await context.newPage()
+      // Taps at the latest moment that counts, just before the worker answers.
+      await second.addInitScript(() => {
+        const { postMessage } = ServiceWorker.prototype
+        ServiceWorker.prototype.postMessage = function (...args: unknown[]) {
+          window.dispatchEvent(new Event('pointerdown'))
+          return Reflect.apply(postMessage, this, args)
+        }
+      })
+      await second.goto(url)
+      await expect(second.getByRole('status')).toHaveText('Opening your products…')
+      await second.waitForTimeout(1000)
+      await expect(second).toHaveTitle('proteinz')
+      await page.evaluate(() => void Object.assign(window, { released: true }))
+      await expect(second).toHaveTitle('proteinz v2', { timeout: 10000 })
+      await expect(rows(second)).toHaveCount(3)
+    },
+    { head: readsNewer },
+  )
+})
+
+test('the offline sheet says at once that nothing can be saved any more', async ({ page, context }) => {
+  await page.goto('/')
+  await expectReady(page)
+  await record(page, 'collection', released(3))
+  await page.reload()
+  await expect(rows(page)).toHaveCount(3)
+  await context.setOffline(true)
+  await button(page, 'Offline').click()
+  await expect(dialog(page)).toContainText('new labels all work')
+  await record(page, 'collection', newer)
+  await comeBack(page)
+  const alert = dialog(page).getByRole('alert')
+  await expect(alert).toContainText('proteinz was updated in another window')
+  await expect(alert.getByRole('button', { name: 'Reload' })).toBeVisible()
+  await expect(dialog(page)).not.toContainText('new labels all work')
 })
 
 test('Enter in a label never reloads onto newer data', async ({ page }) => {
