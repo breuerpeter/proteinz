@@ -14,7 +14,7 @@ A row shows only the number the list is sorted by. Earlier rows held nine facts,
 
 [Swiping](SPEC.md#row-actions) acts at once. An earlier version only revealed buttons, to protect against a thumb drifting sideways during a scroll. A distance threshold, action on release and **Undo** protect against the same mistake without a second tap. A browser confirmation interrupts every deletion to prevent a rare one. Keep both actions in the product sheet for people who never discover the gesture.
 
-[Holding a row](SPEC.md#selecting-several-products) selects several, as in a photo or mail app. Clearing out ten products one swipe at a time is tedious, but it is too rare to deserve a permanent button above the list. While it lasts, a tap means something else. Replace everything that normally answers a tap, which is the highlight, the pickers and the dock, so the shopper can see at a glance what a tap will do.
+[Holding a row](SPEC.md#selecting-several-products) selects several, as in a photo or mail app. Clearing out or sending ten products one at a time is tedious, but it is too rare to deserve a permanent button above the list. While it lasts, a tap means something else. Replace everything that normally answers a tap, which is the highlight, the pickers and the dock, so the shopper can see at a glance what a tap will do.
 
 **Check.** Switch from the cheapest pack to the dearest one and back. The two rows never trade places. Savings change to extra cost. Star the other pack and edit its price. The original reference stays selected even if the new price changes the order.
 
@@ -87,3 +87,17 @@ The printed basis matters more than a complete record. A count of servings or a 
 A shopper may read French, shop in Canada and have a price saved in US dollars. Derive a suggested currency from an explicit supported region. Do not infer the country from a language alone or request location access. Resolve ambiguity at first real price entry and remember an explicit choice in Settings. Use local decimals, whole-unit increments where appropriate and the same exact cost arithmetic in every language.
 
 Use preferred product names where available. Prioritize relevant local listings without excluding imports. A barcode identifies a specific product regardless of language or market. Keep the interface in English. A lookup can supply a label, never a shelf price. Treat product and rate availability independently so the shopper can still enter a label or compare two local amounts offline.
+
+## 9. Pass on a price in the chat
+
+Someone who finds a good price wants to tell one person about it, from the aisle, in the chat they already use. The recipient should see the product with one tap and keep it with one more.
+
+- Put the products in the link itself. A short link would need a server that stores people’s prices, costs money and can fail. This one works without reception and never expires. The cost is a long message and a limit of about 20 products. A backup moves a whole collection.
+- Open the phone’s share menu straight from the product or the ticked rows. A sheet with its own list of tick boxes came first in an earlier design. It asked for the same choice a second time.
+- A shared price is someone else’s observation. Keep its date and shop so the recipient can judge it. Notes and stars belong to the sender, so leave them out.
+- Leave out DIAAS and leucine as well. No pack shows them, and each person can have their own estimates. A new product takes the values of the recipient’s category and a known one keeps its own. The cost is that a researched value does not travel with the product.
+- Tick new products and leave known ones unticked. An old message must not replace a newer price unseen, so show both versions and let the recipient choose. The category is how the recipient sorts their list. An update leaves it alone.
+- Let the offer wait for a label with changes. Showing both at once needed a guard for every way in which one could change the other, and reviews kept finding gaps. The cost is one more tap for a link opened in the middle of an edit.
+- An iPhone opens a tapped link in the browser. An app on the Home Screen cannot claim the link, and its products are out of the browser’s reach. Safari can open links in web apps [on a Mac only](https://webkit.org/blog/15443/news-from-wwdc24-webkit-in-safari-18-beta/). Until that changes, copying the link and pasting it into **Name or barcode** is the shortest way that needs no native app.
+
+**Check.** Share p01 and p04 with a device that has p01 at another price, with a star and a note. Expect p04 ticked and p01 unticked with both prices. Save and check that only p04 is new. Open the link again and tick p01. Its price, date and shop change together. The category, star and note stay.

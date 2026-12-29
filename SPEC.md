@@ -64,11 +64,12 @@ Act on the swiped row’s ID, even when another product is selected. Keep that r
 
 ### Selecting several products
 
-Holding a row ticks it. From then on a tap ticks or unticks a row. The number of ticked products, **Select all** and a bar with **Stop selecting** and **Delete** take the places of the two pickers and the dock. The names move aside for the ticks. Rows, amounts, stars and the scroll position stay where they are.
+Holding a row ticks it. From then on a tap ticks or unticks a row. The number of ticked products, **Select all** and a bar with **Stop selecting**, **Share** and **Delete** take the places of the two pickers and the dock. The names move aside for the ticks. Rows, amounts, stars and the scroll position stay where they are.
 
 - Swipes do nothing meanwhile, and no row is highlighted. Differences still compare with the product selected before.
 - **Select all** ticks every product in view, then changes to **Select none**.
 - **Delete** removes the ticked products at once and offers one **Undo** for all of them, like a [swipe](#row-actions). Keep the ticks after a failed write.
+- **Share** sends the ticked products in [one link](#share-products). Selecting ends once they are handed over. Keep the ticks if the share menu is canceled or fails.
 - **Stop selecting**, **Escape**, the back gesture of an installed Android app, Settings and opening a sheet end it. The earlier product is selected again.
 - With one product, leave out the number and **Select several**, so its row does not move.
 - Never store ticks.
@@ -90,9 +91,10 @@ Keep every complete label the shopper adds, with or without a price, until they 
 
 - **Scan** in the dock is the sole entry point for new packs once the list has a product. **Done** or **Skip price** on the keypad adds the pack.
 - A star, a deletion, the target, the sort and settings save immediately. If another tab changed the collection first, apply the same change to the newer version.
+- Saving [shared products](#import-shared-products) adds or replaces all the ticked ones, or none.
 - **Done** on the keypad stores the price of a product in the list at once. Label edits need **Save**. Label edits that are still open continue on top of the new price.
 - Closing a sheet keeps the stored record. If something was typed, offer **Undo** to bring it back and never show a browser confirmation. **Back** and **Escape** on the keypad return to the previous view without changing the price.
-- If another tab changed the product, show both choices when saving and never overwrite silently. Report errors without discarding input.
+- If another tab changed the product, show both choices when saving and never overwrite silently. Report errors without discarding input, and scroll a long sheet to the message.
 - Preserve the original timestamp and currency for unrelated edits. Set a new confirmation time only when a price or its currency changes. A product without a price has no confirmation time.
 
 ### Rankings and comparison
@@ -128,7 +130,7 @@ One sheet shows a product and edits it. There is no separate details view or edi
 3. Cost for the target, energy and **Best value up to**.
 4. Name, category, protein and energy on the printed basis.
 5. **More** holds the other nutrients, protein quality in words, weight basis, barcode, brand, retailer, source, notes, price date and import credit.
-6. **Copy for another size**, **Select several** if there are other products, and **Delete**.
+6. **Share**, **Copy for another size**, **Select several** if there are other products, and **Delete**.
 
 Show **Save** only while something differs from the stored product, and keep it reachable. Keep the field being typed in, and its error, above **Save** and the on-screen keyboard. Distinguish an empty value from an optional nutrient’s zero and an upper bound such as `<0.01`. Show errors beside the affected fields. Warn once when known energy is below 3.8 kcal per g protein, then let the shopper save. **Copy for another size** reuses the label, drops the barcode, price and identity and requires a different weight.
 
@@ -137,6 +139,36 @@ Show **Save** only while something differs from the stored product, and keep it 
 A product belongs to one category. The **Category** picker lists existing categories only. Integrate **New** into the same surface as a shadcn ghost button with its own 44 × 44 CSS px minimum target. It replaces the picker with a focused **Category name** field and changes to **Cancel**. Require a nonblank name after trimming, but show no error on first opening. **Cancel** restores the previous category, basis and quality inputs, preserves other edits and returns focus to the category row.
 
 Create the category only when saving the product. Cancelling an edit creates nothing. The built-in **Other** category and each custom category start with unknown quality. Changing a product’s category loads the new weight basis and quality defaults.
+
+### Share products
+
+**Share** hands one message to the phone’s share menu, with up to three product names, the number of others and a single link. The [selection bar](#selecting-several-products) shares the ticked products and the [product sheet](#product-sheet) shares its own. Without a share menu, copy the link and say **Link copied**. Canceling the menu is not an error. Sharing never changes a product, a star or the comparison.
+
+The link itself carries the products, so nothing is uploaded and it never expires. Include the label with its weight basis, category, price, currency, price date, shop and any Open Food Facts credit. Leave out DIAAS, leucine, notes, stars, typed source links and settings. A product without a price can be shared too. The link holds the stored label, so disable **Share** in the product sheet while something there differs from it.
+
+Limit a link to 2,000 characters, about 20 complete labels. Beyond that send nothing, say how many fit and keep the ticks.
+
+### Import shared products
+
+Opening a link shows **Shared products** in the one sheet, online or offline. Save nothing until the recipient taps **Save product**. Match by barcode first, then by product ID. Match each product in the list only once.
+
+| The recipient has | Show |
+|---|---|
+| No match | Ticked, with its price, pack, price date and shop |
+| A match with other facts | Under **Already on your list**, unticked, with **Yours** beside **Shared** for each difference |
+| A match with the same facts | Under **Already on your list**, with **No changes** and no tick box |
+
+- Keep the sender’s price, currency and price date. Never date a shared price today.
+- Replacing a match keeps its identity, category, DIAAS, leucine, notes, star and typed source link, and any price, brand or barcode missing from the link. A different price brings its own date and shop, even when blank. For an unchanged price keep the later date with its shop, or the known shop if only one is known.
+- Match a new product’s custom category by name. Otherwise create it together with the product. Take DIAAS and leucine from the recipient’s category.
+- Tick new products once, when the sheet opens. After that, a tick counts only for the comparison it was made for. If another tab has changed that comparison, save nothing, show the new one unticked and say so.
+- After saving, select the first of the saved products.
+- Dismissing the sheet saves nothing and removes the products from the address, so a reload stays quiet. An app update, a failed write or a conflict keeps the offer. Another link, tapped or pasted, takes its place, even while it waits.
+- Never cover a label with changes. The offer waits, and the open sheet shows **Save or close this first. Then the shared products open.** Compare with the label as it was saved. Any other sheet closes at once instead, even with a scanned pack that has no typed price yet. Selecting ends, and a barcode lookup that is still running stops. **Undo** for a label or deletion waits until the offer closes. The offer ignores taps for its first half second, so a double tap on the label cannot save or dismiss products unseen.
+- If a ticked product has a price and the currency is still [undecided](#currency-and-reference-rates), ask for it first. The choice is stored at once, like in Settings.
+- Point out an unlikely [energy value](#5-capture-and-validate-a-product) beside its product.
+- Reject a link that is cut short, altered or from a newer app version, with the next step in plain words. Validate the contents like a restored backup and refuse missing or extra fields.
+- An iPhone opens links from other apps in the browser, where the installed app’s products are out of reach. The same happens on Android when the default browser did not install the app. Outside the installed app, offer **Copy link** and say where to paste it. Pasting the link, or the whole message around it, into **Name or barcode** opens the same offer. **Copy link** never includes that message.
 
 ### Settings
 
@@ -274,7 +306,8 @@ type BackupV3 = {
 
 - Load schema 1 and 2 backups and IndexedDB rows. Read schema 1 amounts as EUR. Turn each category favorite into a star and drop custom balance weights. Keep IDs, dates, revisions, field sources and amounts. Upgrade in memory and persist schema 3 on the next successful write. Support 5 MiB schema 1 files and up to 6 MiB otherwise. Validate before replacing anything.
 - Browser profiles, devices, origins and installations can have separate stores. Make “Saved on this device” clear. Anyone using the same profile can see local products.
-- Offer JSON export and restore offline. Create a dated, unencrypted UTF-8 file. Validate format, version, ranges, bounded size, IDs, category membership, references, URL safety and settings before previewing product counts. Reject duplicate IDs, stars for missing products and unsupported formats. Offer an export before replacement. Confirm and restore atomically or leave everything unchanged. Recompute results. No merging, silent uploads or remote writes. Confirm before resetting personal data.
+- A shared link has the form `https://protei.nz/#import=<products>&v=1`. Browsers never send the part after `#` to a server. `<products>` is a JSON array, compressed with zlib and written in Base64 without padding. Each product is an array in the order given by [`Packed`](src/shareLink.ts). Keep reading version 1 links in later releases. Use a new version number for any change an older app would misread.
+- Offer JSON export and restore offline. Create a dated, unencrypted UTF-8 file. Validate format, version, ranges, bounded size, IDs, category membership, references, URL safety and settings before previewing product counts. Reject duplicate IDs, stars for missing products and unsupported formats. Offer an export before replacement. Confirm and restore atomically or leave everything unchanged. Recompute results. A restore never merges. Only [an accepted link](#import-shared-products) adds to a collection. No silent uploads or remote writes. Confirm before resetting personal data.
 
 ### Installation, operation and delivery
 

@@ -10,6 +10,7 @@ import { searchOff, type Hit } from './lookup'
 import type { Data, Product } from './model'
 import { productSearch } from './productSearch'
 import Scanner from './Scanner'
+import { isShareLink, linkIn } from './shareLink'
 import { Credit, packLabel } from './ui'
 
 type Props = {
@@ -188,8 +189,11 @@ export default function Scan({ data, online, pending, problem, choose, code, typ
               value={query}
               aria-invalid={barcode && !!error}
               onChange={(e) => {
+                const { value } = e.target
+                // A pasted link goes the same way as a tapped one.
+                if (isShareLink(value)) return location.replace(linkIn(value))
                 clear()
-                setQuery(e.target.value)
+                setQuery(value)
               }}
             />
             {query && (

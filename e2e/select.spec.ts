@@ -56,6 +56,8 @@ test('holding a row ticks it, and until that ends a tap ticks rows instead of se
 test('only a still press of half a second starts selecting', async ({ page }) => {
   await page.clock.install()
   await comparison(page)
+  // From here only the test moves the clock, however slow the machine is.
+  await page.clock.pauseAt(Date.now() + 60_000)
   const { mouse } = page
   const box = (await row(page, ja).boundingBox())!
   const [x, y] = [box.x + 100, box.y + 30]
@@ -220,7 +222,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       }),
     )
     for (const gap of gaps) expect(gap).toBeGreaterThanOrEqual(8)
-    for (const name of ['Select all', 'Stop selecting', 'Delete']) {
+    for (const name of ['Select all', 'Stop selecting', 'Share', 'Delete']) {
       const { width, height } = (await button(page, name).boundingBox())!
       expect(Math.min(width, height), name).toBeGreaterThanOrEqual(44)
     }

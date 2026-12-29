@@ -4,7 +4,9 @@
 
 **Best value up to** is the most you could pay for a pack before another one on your list is the better buy. Tap a product to compare the others with it. Tap it again for its label, price and nutrition.
 
-Swipe a product right to star it and right again to remove the star. Swipe left to delete it, or hold one to select several and delete them together. **Undo** brings them back.
+Swipe a product right to star it and right again to remove the star. Swipe left to delete it, or hold one to select several and share or delete them together. **Undo** brings back what you deleted.
+
+**Share** sends products as a link, for example through WhatsApp. Opening it in proteinz shows them, and the recipient chooses what to save. On iPhone the link opens in Safari. Copy it there, then tap the scan button in the installed app and paste it into **Name or barcode**.
 
 Your collection lives on your device. Install from the browser menu, open the app online once and export a backup in Settings before changing devices.
 

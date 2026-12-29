@@ -5,7 +5,7 @@ import { currencies, isCurrency, type Currency } from './money'
 import { Download, Upload } from 'lucide-react'
 import type { Write } from './collection'
 import { fresh, type Data } from './model'
-import { Credit, Sheet } from './ui'
+import { Credit, isInstalled, Sheet } from './ui'
 import { exportFile, parseBackup } from './storage'
 
 type Props = {
@@ -69,7 +69,6 @@ export default function Settings({
   const { settings } = data
   const [backup, setBackup] = useState<Data>()
   const [error, setError] = useState('')
-  const installed = matchMedia('(display-mode: standalone)').matches
   async function replace(next: Data) {
     if (
       confirm(
@@ -157,10 +156,10 @@ export default function Settings({
         <h3>Product data</h3>
         <small>
           Submitted searches and unknown barcodes go to <Credit inline /> when online. Camera images, prices
-          and your collection stay on this device.
+          and your collection stay on this device unless you share a product.
         </small>
       </section>
-      {!installed && (
+      {!isInstalled() && (
         <section className="settings">
           <h3>Install this app</h3>
           <small>

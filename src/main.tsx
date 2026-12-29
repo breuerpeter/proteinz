@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { createRoot } from 'react-dom/client'
 import { useCollection } from './collection'
@@ -26,9 +26,12 @@ import { blank, type Product, type Sort } from './model'
 import { useOffline } from './offline'
 import Offer, { inView } from './Offer'
 import ProductEditor from './ProductEditor'
+import { accept, type Proposal } from './proposals'
 import QuickLabel, { emptyEntry, typedEntry, type Entry } from './QuickLabel'
 import Scan from './Scan'
 import Settings, { chooseCurrency } from './Settings'
+import SharedProducts, { type Incoming } from './SharedProducts'
+import { isShareLink, maxLink, readLink, shareLink } from './shareLink'
 import { Dialog, Sheet, UndoMessage } from './ui'
 import { tripSelectionKey } from './upgrade'
 import './style.css'
@@ -53,15 +56,26 @@ function rememberSelection(id: string | null) {
   }
 }
 
+/** Ask the browser to keep the list when it runs out of space. */
+const persist = () => void navigator.storage?.persist?.().catch(() => false)
+
+/** A message stands at the top of its sheet, which can be scrolled far down when a tap causes it. */
+const reveal = (message: HTMLElement | null) => message?.scrollIntoView({ block: 'nearest' })
+
 type Task =
   | { view: 'scan'; pending?: Draft }
   | { view: 'label'; entry: Entry; barcode: string; note?: string }
   | { view: 'price'; draft: Draft; back?: Task }
   | { view: 'product'; draft: Draft }
+/** Input that closing this sheet would discard. */
+const unsaved = (task: Task) =>
+  'draft' in task ? hasChanges(task.draft) : task.view === 'label' && typedEntry(task.entry)
 type Undo =
   | { text: string; task: Task }
   // Deletions made while the message is open share it. The reference is the product selected before them.
   | { text: string; removed: Removed[]; reference?: string }
+  // Nothing to undo, only something to say.
+  | { text: string }
 
 const samePrice = (a: Product, b: Product) =>
   a.priceCents === b.priceCents && a.priceCurrency === b.priceCurrency
@@ -79,6 +93,7 @@ function App() {
   // Products picked for one action. A sheet ends that, so the two never overlap.
   const [ticked, tick] = useState<string[]>()
   const [undo, setUndo] = useState<Undo>()
+  const [incoming, setIncoming] = useState<Incoming>()
   const [returned, setReturned] = useState<string[]>([])
   const [loading, setLoading] = useState(false)
   const [online, setOnline] = useState(navigator.onLine)
@@ -93,9 +108,32 @@ function App() {
       window.removeEventListener('offline', network)
     }
   }, [])
+  const receive = useEffectEvent((offer: Incoming) => {
+    setIncoming(offer)
+    setSheet(undefined)
+    // Unsaved input is settled first. Any other sheet closes, so the offer shows at once.
+    if (!task || !unsaved(task)) go()
+  })
+  useEffect(() => {
+    // Opening a link while the app is running changes only its address. The link stays there until the
+    // shopper decides, because an update can still reload the page at launch.
+    async function read() {
+      const link = location.href
+      if (!isShareLink(link)) return
+      const offer = await readLink(link).then(
+        (shared) => ({ link, shared }),
+        (e: Error) => ({ link, shared: [], broken: e.message }),
+      )
+      if (location.href === link) receive(offer)
+    }
+    void read()
+    window.addEventListener('hashchange', read)
+    return () => window.removeEventListener('hashchange', read)
+  }, [])
   const offline = useOffline(
     () =>
       !task &&
+      !incoming &&
       !sheet &&
       !ticked &&
       !undo &&
@@ -136,8 +174,7 @@ function App() {
   function close() {
     if (!task) return
     if (task.view === 'price' && task.back) return go(task.back)
-    const typed = 'draft' in task ? hasChanges(task.draft) : task.view === 'label' && typedEntry(task.entry)
-    if (typed)
+    if (unsaved(task))
       setUndo({ text: 'draft' in task && task.draft.base ? 'Changes discarded' : 'Label discarded', task })
     go()
   }
@@ -172,14 +209,60 @@ function App() {
     if (!undo) return
     setUndo(undefined)
     if ('task' in undo) return go(undo.task)
+    if (!('removed' in undo)) return
     const { removed, reference } = undo
     setReturned(removed.map(({ product }) => product.id))
     void write((data) => restore(data, removed))
     if (reference) select(removed.find(({ product }) => product.id === reference)?.product)
   }
 
+  async function share(products: Product[]) {
+    setError('')
+    const link = await shareLink(products, data!)
+    if (link.length > maxLink) return setError('That is too much for one link. About 20 products fit.')
+    const names = products.slice(0, 3).map((p) => p.name)
+    const more = products.length > 3 ? ' and ' + (products.length - 3) + ' more' : ''
+    try {
+      // Some apps keep only one of text and url, so the text carries both.
+      if (typeof navigator.share === 'function')
+        await navigator.share({ text: names.join(', ') + more + '\n' + link })
+      else {
+        await navigator.clipboard.writeText(link)
+        setUndo({ text: 'Link copied' })
+      }
+    } catch (e) {
+      // Leaving the menu, or a second tap while it opens, is not a failure.
+      if (!['AbortError', 'InvalidStateError'].includes((e as Error).name))
+        setError('Could not share. Try again.')
+      return
+    }
+    // Some menus leave the page usable. End only what this one was opened from.
+    setTask((now) => (now === task ? undefined : now))
+    tick((now) => (now === ticked ? undefined : now))
+  }
+  function closeOffer() {
+    // Another link can arrive while this one is being saved. Leave the newer offer open.
+    if (location.href === incoming?.link) history.replaceState(null, '', location.pathname + location.search)
+    setIncoming((now) => (now === incoming ? undefined : now))
+    setError('')
+  }
+  async function saveShared({ shared }: Incoming, chosen: Proposal[]) {
+    setError('')
+    const keys = chosen.map(({ key }) => key)
+    // The list shows the products at once. Selecting one of them later would scroll it a second time.
+    select(chosen[0].p)
+    if (await write((data) => accept(data, shared, keys))) {
+      persist()
+      return closeOffer()
+    }
+    select(home)
+    if (!accept(collection.read(), shared, keys))
+      setError('Your list changed. Check the products again before saving.')
+  }
+
   /** Store a label. A new one joins the list, an existing one replaces the version this edit started from. */
   async function submit({ p, base, custom }: Draft) {
+    setError('')
     const product = { ...p, name: p.name.trim() }
     const ok = await write((data) => {
       const now = data.products.find((row) => row.id === p.id)
@@ -189,7 +272,7 @@ function App() {
     if (!ok) return
     if (!base) {
       select(product)
-      void navigator.storage?.persist?.().catch(() => false)
+      persist()
     } else if (p.id === home?.id && p.category !== category) setFilter(undefined)
     go()
   }
@@ -264,7 +347,7 @@ function App() {
     setTask({ ...task, draft } as Task)
   }
   const failure = error && (
-    <div className="notice error" role="alert">
+    <div className="notice error" role="alert" ref={reveal}>
       {error}
     </div>
   )
@@ -275,7 +358,7 @@ function App() {
     if (now && (task.view === 'price' ? samePrice : sameRecord)(now, base)) return
     const mine = task.view === 'price' && now ? { ...now, ...pick(p) } : p
     return (
-      <div className="notice" role="alert">
+      <div className="notice" role="alert" ref={reveal}>
         {now ? 'This product changed in another tab.' : 'This product was deleted in another tab.'}
         <div className="line">
           <Button
@@ -310,6 +393,16 @@ function App() {
           close={close}
         />
       )
+    const problem = (
+      <>
+        {incoming && (
+          <p className="notice waiting" role="status">
+            Save or close this first. Then the shared products open.
+          </p>
+        )}
+        {('draft' in task && conflict(task)) || failure}
+      </>
+    )
     if (task.view === 'label')
       return (
         <QuickLabel
@@ -318,14 +411,13 @@ function App() {
           note={task.note}
           packName={nextPackName(products)}
           currency={settings.currency}
-          problem={failure}
+          problem={problem}
           set={(entry) => setTask({ ...task, entry })}
           close={close}
           next={(p) => go({ view: 'price', draft: { ...start(p), changed: true }, back: task })}
         />
       )
     const { draft } = task
-    const problem = conflict(task) || failure
     if (task.view === 'price')
       return (
         <Keypad
@@ -357,6 +449,7 @@ function App() {
         price={() => go({ view: 'price', draft: { ...draft }, back: task })}
         save={() => void submit(draft)}
         star={setStar}
+        share={() => void share(products.filter(({ id }) => id === draft.p.id))}
         copy={() => go({ view: 'product', draft: copySize(draft) })}
         select={() => {
           close()
@@ -397,7 +490,7 @@ function App() {
                 </button>
               </div>
             )}
-            {!task && !sheet && failure}
+            {!task && !sheet && !incoming && failure}
           </>
         }
         setTarget={(update) =>
@@ -409,8 +502,12 @@ function App() {
         open={(p) => (p.id === home?.id ? details(p) : select(p))}
         star={setStar}
         remove={(ids) => void removeProducts(ids)}
+        share={(products) => void share(products)}
         ticked={ticked}
-        tick={tick}
+        tick={(ids) => {
+          setError('')
+          tick(ids)
+        }}
         sortBy={(sort: Sort) => void write((data) => ({ ...data, settings: { ...data.settings, sort } }))}
         filter={(next) => {
           setFilter(next)
@@ -427,10 +524,30 @@ function App() {
         settings={() => show('settings')}
         offline={() => show('offline')}
       />
-      {undo && <UndoMessage text={undo.text} undo={runUndo} done={() => setUndo(undefined)} />}
-      {task && (
-        <Dialog view={task.view} close={close}>
-          {content(task)}
+      {/* An offer covers this message, so it waits with its time to undo. */}
+      {undo && (task || !incoming) && (
+        <UndoMessage
+          text={undo.text}
+          undo={'task' in undo || 'removed' in undo ? runUndo : undefined}
+          done={() => setUndo(undefined)}
+        />
+      )}
+      {(task || incoming) && (
+        <Dialog view={task ? task.view : 'shared'} close={task ? close : closeOffer}>
+          {task
+            ? content(task)
+            : incoming && (
+                <SharedProducts
+                  key={incoming.link}
+                  offer={incoming}
+                  data={saved}
+                  problem={failure}
+                  busy={busy}
+                  chooseCurrency={(currency) => void write((data) => chooseCurrency(data, currency))}
+                  save={(chosen) => void saveShared(incoming, chosen)}
+                  close={closeOffer}
+                />
+              )}
         </Dialog>
       )}
       {sheet === 'offline' && (

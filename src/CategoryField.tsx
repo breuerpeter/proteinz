@@ -3,8 +3,8 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Separator } from '@/components/ui/separator'
-import { cancelCategory, selectCategory, type Draft } from './draft'
-import { unknown, type Category } from './model'
+import { cancelCategory, newCategory, selectCategory, type Draft } from './draft'
+import type { Category } from './model'
 
 type Props = {
   draft: Draft
@@ -18,11 +18,7 @@ export default function CategoryField({ draft, categories, set, error }: Props) 
   const { custom } = draft
 
   function create() {
-    let id: number
-    do {
-      id = 13 + crypto.getRandomValues(new Uint32Array(1))[0]
-    } while (categories.some((c) => c.id === id))
-    set(selectCategory(draft, { ...unknown, id, name: '', basis: 'as sold' }, true))
+    set(selectCategory(draft, newCategory('', categories), true))
   }
 
   function cancel() {

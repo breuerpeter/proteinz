@@ -4,6 +4,10 @@ import { browserLocale } from './locale'
 import type { Product } from './model'
 
 export const kjOrigin = 'Open Food Facts · converted from kJ'
+export const offPage = 'https://world.openfoodfacts.org/product/'
+/** The code in the address of a product page, or nothing for any other link. */
+export const offCode = (url: string) =>
+  (url.startsWith(offPage) && /^\d+$/.exec(url.slice(offPage.length))?.[0]) || ''
 export type Hit = { code: string; name: string; brand: string; quantity: string }
 type Row = Record<string, unknown>
 const unavailable = 'Online lookup unavailable. Enter the label manually.'
@@ -217,7 +221,7 @@ export async function lookupOff(code: string, signal: AbortSignal) {
     name,
     brand,
     importedAt: new Date().toISOString(),
-    url: 'https://world.openfoodfacts.org/product/' + providerCode(code),
+    url: offPage + providerCode(code),
   }
   if (category !== -1) product.category = category
   const notes: string[] = []

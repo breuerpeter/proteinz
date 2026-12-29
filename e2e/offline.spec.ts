@@ -21,6 +21,7 @@ import {
   exportBackup,
   field,
 } from './navigation'
+import { another, linkTo, offer, take } from './shared-link'
 import { createHash } from 'node:crypto'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
@@ -97,6 +98,17 @@ test('a pack added after an offline cold start is found on the next launch', asy
   await expect(rows(second)).toHaveCount(2)
   await expect(row(second, 'Pack 1')).toHaveAttribute('data-starred')
   await expect(row(second, 'Pack 1').locator('.shelf')).toHaveText('€1.29 · 500 g')
+})
+
+test('a shared link opens after an offline cold start', async ({ page, context }) => {
+  await page.goto('/')
+  await expectReady(page)
+  await page.close()
+  await context.setOffline(true)
+  const cold = await context.newPage()
+  await take(cold, another('Shared skyr'))
+  await cold.reload()
+  await expect(activeRow(cold).locator('.name')).toHaveText('Shared skyr')
 })
 
 test('with storage blocked the app says so, never promises offline use and can still export', async ({
@@ -245,6 +257,35 @@ test('a fresh launch picks up a new release without a button or a second launch'
     await expectReady(cold)
     await findPack(cold)
     await expect(shelf(cold)).toHaveText('€1.29 · 500 g')
+  })
+})
+
+test('an update at launch neither interrupts nor loses a shared link', async ({ page, context, baseURL }) => {
+  await withReleases(baseURL!, async (url, deploy) => {
+    await page.goto(url)
+    await expectReady(page)
+    await page.close()
+    deploy('valid')
+    const cold = await context.newPage()
+    await cold.goto(new URL(linkTo(another('Shared skyr')), url).href)
+    await expect(offer(cold)).toBeVisible()
+    // Depending on timing, this launch applies the update or leaves it waiting. Let either finish.
+    const settled = () =>
+      cold
+        .evaluate(async () => {
+          const { installing, waiting, active } = await (await navigator.serviceWorker.ready).update()
+          return !installing && (waiting ?? active)?.state
+        })
+        .catch(() => 'reloading')
+    await expect.poll(settled).toMatch(/^(installed|activated)$/)
+    await expect(offer(cold)).toBeVisible()
+    await button(cold, 'Save product').click()
+    await expect(dialog(cold)).toHaveCount(0)
+    await cold.close()
+    const next = await context.newPage()
+    await next.goto(url)
+    await expect(next).toHaveTitle('proteinz v2', { timeout: 10000 })
+    await expect(activeRow(next).locator('.name')).toHaveText('Shared skyr')
   })
 })
 

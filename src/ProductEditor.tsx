@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react'
-import { ChevronDown, CircleCheck, Copy, Star, Trash2 } from 'lucide-react'
+import { ChevronDown, CircleCheck, Copy, Share2, Star, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
@@ -7,22 +7,14 @@ import CategoryField from './CategoryField'
 import { findMatch, hasChanges, lowEnergy, overweight, readNumber, type Draft } from './draft'
 import { useExchange } from './exchange'
 import { validGTIN } from './gtin'
-import { labelUnit } from './label'
-import { kjOrigin } from './lookup'
+import { day, labelUnit, nutrientNames } from './label'
+import { kjOrigin, offCode } from './lookup'
 import { limit, metrics } from './math'
 import { defaults, nutrients, type Data, type Product } from './model'
 import { decimalText, money, moneyFromCents } from './money'
 import { sourceUrl } from './storage'
-import { Credit, day, decimal, isOffProduct, packLabel, Panel } from './ui'
+import { Credit, decimal, packLabel, Panel } from './ui'
 
-const nutrientNames = {
-  fat: 'Fat',
-  saturatedFat: 'Saturated fat',
-  carbohydrate: 'Carbohydrate',
-  sugars: 'Sugars',
-  fiber: 'Fiber',
-  salt: 'Salt',
-}
 const bases = ['as sold', 'dry', 'drained', 'powder', 'raw', 'shelled', 'edible', 'variable weight']
 type NumberKey = (typeof nutrients)[number] | 'protein' | 'grams' | 'kcal' | 'servings'
 type TextKey = 'barcode' | 'name' | 'brand' | 'url' | 'notes' | 'retailer'
@@ -40,6 +32,7 @@ type Props = {
   price: () => void
   save: () => void
   star: (id: string, on: boolean) => void
+  share: () => void
   copy: () => void
   /** Go on in the list with this product ticked. */
   select: () => void
@@ -218,7 +211,7 @@ export default function ProductEditor(props: Props) {
   }
 
   const title = !base && draft.copiedGrams !== undefined ? 'Another size' : p.name || 'New product'
-  const imported = p.importedAt && isOffProduct(p.url)
+  const imported = p.importedAt && offCode(p.url)
   return (
     <Panel
       title={title}
@@ -366,6 +359,10 @@ export default function ProductEditor(props: Props) {
         </details>
         {saved && (
           <div className="product-actions">
+            {/* A link carries the stored label, so save or discard any changes first. */}
+            <Button variant="ghost" disabled={hasChanges(draft)} onClick={props.share}>
+              <Share2 /> Share
+            </Button>
             <Button variant="ghost" onClick={props.copy}>
               <Copy /> Copy for another size
             </Button>

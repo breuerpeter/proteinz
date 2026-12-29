@@ -5,6 +5,7 @@ import {
   arla,
   collection,
   comparison,
+  failNextWrite,
   finishPrice,
   ja,
   limit,
@@ -17,6 +18,7 @@ import {
   save,
 } from './labels'
 import { button, dialog, expectUncovered, exportBackup, field, prompts, settled } from './navigation'
+import { another, linkTo, receive, waiting } from './shared-link'
 
 async function open(page: Page) {
   await collection(page, ['p02'], { prices: { p02: 110 } })
@@ -293,37 +295,75 @@ test('a very long name fits every screen at 320 px', async ({ page }) => {
   await expectUncovered(button(page, 'Done'))
 })
 
-test('tabbing in both directions keeps each field clear of the header and Save', async ({ page }) => {
-  await page.setViewportSize({ width: 320, height: 640 })
+test('a failed share or save shows its reason from the end of a long sheet', async ({ page, context }) => {
+  await page.addInitScript(() => {
+    navigator.share = () => Promise.reject(new DOMException('Not shared', 'NotAllowedError'))
+  })
   await open(page)
   await openMore(page)
-  await field(page, 'Energy (kcal)').fill('64')
-  const labels = [
-    'Fat (g)',
-    'Saturated fat (g)',
-    'Carbohydrate (g)',
-    'Sugars (g)',
-    'Fiber (g)',
-    'Salt (g)',
-    'Weight basis',
-    'Barcode',
-    'Brand',
-    'Retailer',
-    'Source link',
-    'Notes',
-  ]
-  await field(page, labels[0]).focus()
-  for (const [key, order] of [
-    ['Tab', labels],
-    ['Shift+Tab', [...labels].reverse()],
-  ] as const) {
-    for (const name of order.slice(1)) {
-      await page.keyboard.press(key)
-      await expect(field(page, name)).toBeFocused()
-      await expectUncovered(field(page, name))
-    }
-  }
+  const alert = page.getByRole('alert')
+  await button(page, 'Share').click()
+  await expect(alert).toHaveText('Could not share. Try again.')
+  await expectUncovered(alert)
+  await field(page, 'Notes').fill('Lower shelf')
+  await receive(page, linkTo(another('Bar')))
+  await failNextWrite(page)
+  await button(page, 'Save').click()
+  await expect(alert).toContainText('Storage full')
+  await expectUncovered(alert)
+  await expectUncovered(waiting(page))
+
+  const other = await context.newPage()
+  await other.goto('/')
+  await openProduct(other)
+  await field(other, 'Name').fill('Their Skyr')
+  await save(other)
+  await field(page, 'Notes').fill('Top shelf')
+  await button(page, 'Save').click()
+  await expect(alert).toContainText('This product changed in another tab.')
+  await expectUncovered(alert)
 })
+
+for (const link of [false, true])
+  test(
+    'tabbing in both directions keeps each field clear of the header and Save' +
+      (link ? ', and of a waiting link' : ''),
+    async ({ page }) => {
+      await page.setViewportSize({ width: 320, height: 640 })
+      await open(page)
+      await openMore(page)
+      await field(page, 'Energy (kcal)').fill('64')
+      if (link) {
+        await receive(page, linkTo(another('Bar')))
+        await expect(waiting(page)).toBeVisible()
+      }
+      const labels = [
+        'Fat (g)',
+        'Saturated fat (g)',
+        'Carbohydrate (g)',
+        'Sugars (g)',
+        'Fiber (g)',
+        'Salt (g)',
+        'Weight basis',
+        'Barcode',
+        'Brand',
+        'Retailer',
+        'Source link',
+        'Notes',
+      ]
+      await field(page, labels[0]).focus()
+      for (const [key, order] of [
+        ['Tab', labels],
+        ['Shift+Tab', [...labels].reverse()],
+      ] as const) {
+        for (const name of order.slice(1)) {
+          await page.keyboard.press(key)
+          await expect(field(page, name)).toBeFocused()
+          await expectUncovered(field(page, name))
+        }
+      }
+    },
+  )
 
 test('a focused field stays in view when the keyboard opens', async ({ page }) => {
   await open(page)

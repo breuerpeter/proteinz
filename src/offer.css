@@ -139,6 +139,9 @@
   height: 68px;
   border-radius: 24px;
   color: #fff;
+}
+.dock-scan,
+.dock .dock-share {
   background: light-dark(#2c50ff, #4a68ff);
 }
 /* The dock while selecting. Its two actions share the space of the product and the scan button. */
@@ -167,6 +170,10 @@
 }
 .offer[data-first] .notices {
   top: calc(60px + var(--top));
+}
+/* While selecting, the count and Select all stay in reach. */
+.board:has([data-selecting]) + .notices {
+  top: calc(222px + var(--top));
 }
 .notices .notice {
   margin: 0 0 8px;

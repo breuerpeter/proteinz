@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useState, type ReactNode } from 'react'
-import { ScanBarcode, Settings2, Trash2, WifiOff, X } from 'lucide-react'
+import { ScanBarcode, Settings2, Share2, Trash2, WifiOff, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useExchange } from './exchange'
 import { limit, listing, metrics } from './math'
@@ -23,7 +23,8 @@ type Props = {
   open: (p: Product) => void
   star: (id: string, on: boolean) => void
   remove: (ids: string[]) => void
-  /** Products picked to be deleted together. Without it nothing is being selected. */
+  share: (products: Product[]) => void
+  /** Products picked to be shared or deleted together. Without it nothing is being selected. */
   ticked?: string[]
   tick: (ids?: string[]) => void
   sortBy: (sort: Sort) => void
@@ -73,8 +74,9 @@ function Dock({ p, data, target, category, open, scan }: DockProps) {
   )
 }
 
+type SelectionProps = Pick<Props, 'tick' | 'remove' | 'share'> & { picked: Product[] }
 /** Takes the place of the dock while several products are being selected. */
-function SelectionBar({ picked, tick, remove }: Pick<Props, 'tick' | 'remove'> & { picked: Product[] }) {
+function SelectionBar({ picked, tick, remove, share }: SelectionProps) {
   const stop = useEffectEvent(() => tick(undefined))
   useEffect(() => {
     // Escape, and the back gesture of an installed Android app.
@@ -91,6 +93,9 @@ function SelectionBar({ picked, tick, remove }: Pick<Props, 'tick' | 'remove'> &
     <div className="dock" role="group" aria-label="Selected products">
       <button className="dock-stop" aria-label="Stop selecting" onClick={() => tick(undefined)}>
         <X size={26} />
+      </button>
+      <button className="dock-act dock-share" disabled={!picked.length} onClick={() => share(picked)}>
+        <Share2 size={24} /> Share
       </button>
       <button className="dock-act" disabled={!picked.length} onClick={() => remove(picked.map((p) => p.id))}>
         <Trash2 size={24} /> Delete
@@ -161,6 +166,7 @@ export default function Offer(props: Props) {
               picked={rows.map(({ product }) => product).filter(({ id }) => ticked.includes(id))}
               tick={props.tick}
               remove={props.remove}
+              share={props.share}
             />
           ) : (
             <Dock

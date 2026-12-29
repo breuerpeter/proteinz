@@ -16,6 +16,14 @@ export function findMatch(data: Data, item: Partial<Product>) {
     data.products.find((p) => item.starterId && p.starterId === item.starterId)
   )
 }
+/** A category of the shopper's own. Built-in ones use the lower IDs. */
+export function newCategory(name: string, categories: Category[]): Category {
+  let id: number
+  do {
+    id = 13 + crypto.getRandomValues(new Uint32Array(1))[0]
+  } while (categories.some((c) => c.id === id))
+  return { ...unknown, id, name, basis: 'as sold' }
+}
 export function changeCategory(p: Product, c: Category): Product {
   return {
     ...p,

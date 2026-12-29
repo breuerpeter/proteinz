@@ -22,6 +22,7 @@ Use the [product decisions](DECISIONS.md) to review trade-offs and the [specific
 
 - [Home](src/Offer.tsx) keeps the stage, the list and the dock beneath one sheet. Scan, the label form, the [keypad](src/Keypad.tsx) and the product sheet replace each other in that sheet.
 - [The list](src/Results.tsx) shows every product in view with its one ranked amount. [Row swipes](SPEC.md#row-actions) act on the swiped ID, which can differ from the selected one. The last selected product ID is a local preference outside the collection. In the code, **selected** means that reference product, and the rows picked while [selecting several](SPEC.md#selecting-several-products) are **ticked**.
+- [A shared link](src/shareLink.ts) carries its products after the `#`, so opening it sends no product data. The app reads the link at launch and whenever the address changes, and keeps it there until the recipient decides. [The comparison](src/proposals.ts) runs once more on the latest stored list before anything is saved. Links stay in chats for years. The [unit tests](src/shareLink.test.ts) hold a version 1 link made without the app. If that test fails, fix the reader and leave the link alone.
 - [The upgrade](src/upgrade.ts) moves packs from an unexpired trip of an earlier version into the list once. It removes the old localStorage entry only after IndexedDB has the packs.
 - Turning the [wheel](src/ProteinWheel.tsx) updates the displayed target for all rows. Releasing commits one choice. Key repeats, stars and deletions can outpace IndexedDB, so writes run one after another and each one changes the latest stored data. A failed write restores the committed state.
 - [The product sheet](src/ProductEditor.tsx) shows and edits a product. Only a new or changed price or currency sets its date. Preserve the exact original for a label-only edit.
@@ -111,6 +112,17 @@ Use the [fixture](#saved-collection-fixture) with p02 selected and p01 starred.
 6. Repeat both actions from the product sheet with a keyboard. Turn on reduced motion and repeat the swipes.
 7. Hold p01 until it ticks, then tap p03 and p02. Expect **3 selected**, no highlight and every amount in place. Swipes change nothing. Delete, then undo once. All three return and p02 is selected again. In an installed Android app the back gesture ends selecting without closing the app.
 8. Delete a product in a second tab, then star it in the first. Expect the list to update without bringing it back. Edit a product in both tabs. Expect a choice before the second save.
+
+### Sharing between phones
+
+The [browser tests](e2e/share.spec.ts) cover the link, the offer and offline use. Only real phones show what a chat app does with the message. Install the version under test on an Android phone and an iPhone. Send test products, because a link contains prices and shops. Preview and production links open different apps.
+
+1. Share one product from its sheet through WhatsApp. Then hold a row, tick ten and share those. Expect the whole link to be tappable up to its last character. If WhatsApp folds the message behind **Read more**, tap the link before and after unfolding it. Expect the same offer. A cut link must show **This link is incomplete or damaged** and save nothing.
+2. On Android with Chrome as the default browser, tap the link while proteinz is closed. Expect the installed app with **Shared products**. Half-enter a label, switch to WhatsApp and tap the link again. Expect the label unchanged with **Save or close this first. Then the shared products open.** Close the label and expect the offer.
+3. On the iPhone tap the link. Expect Safari with **Copy link**. Copy it, open proteinz from the Home Screen, tap the scan button and paste into **Name or barcode**. Expect the same offer. Save, close the app and reopen it in airplane mode. The product remains. If the tap opens the installed app instead, the copy step is no longer needed.
+4. Repeat step 3 on Android with another default browser, such as Samsung Internet.
+5. Tap the preview card above the link, if WhatsApp shows one. Expect the same offer. If proteinz opens without it, the card has dropped the products.
+6. Tick two rows, open the share menu and cancel. Expect the same ticks.
 
 ## Manual release checks
 

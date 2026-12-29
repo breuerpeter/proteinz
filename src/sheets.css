@@ -393,6 +393,88 @@ button.in-group {
   color: var(--danger);
 }
 
+/* Shared products */
+.waiting {
+  position: sticky;
+  z-index: 2;
+  top: 0;
+}
+/* It covers what lies below it, so stop fields and errors short of it. */
+.sheet-body:has(.waiting) {
+  scroll-padding-top: 72px;
+}
+[data-view='shared'] .line {
+  margin-top: 10px;
+}
+[data-slot='item'].choice {
+  gap: 14px;
+  padding: 8px 0;
+  border-radius: 0;
+  color: var(--ink);
+  font-size: 16px;
+  letter-spacing: -0.02em;
+}
+.choice span {
+  flex: 1;
+}
+/* The same ticks as in the list. */
+.choice input {
+  appearance: none;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 2px solid var(--soft);
+  border-radius: 50%;
+}
+.choice input:checked {
+  border-color: var(--blue);
+  background: var(--blue);
+}
+.choice input:checked::before {
+  content: '';
+  width: 12px;
+  height: 7px;
+  border: solid #fff;
+  border-width: 0 0 3px 3px;
+  rotate: -45deg;
+  translate: 0 -1.5px;
+}
+.choice + table {
+  width: 100%;
+  margin-bottom: 14px;
+  padding-left: 40px;
+  table-layout: fixed;
+  border-spacing: 0;
+  font-size: 14px;
+  line-height: 24px;
+}
+.choice + table :is(th, td) {
+  padding: 0 8px 0 0;
+  text-align: left;
+  vertical-align: top;
+  font-weight: 500;
+}
+.choice + table th,
+.choice + table td:nth-child(2) {
+  color: var(--soft);
+}
+.choice + table td:last-child {
+  font-weight: 640;
+}
+.known {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.sheet-foot .currency-first {
+  padding-block: 8px 16px;
+}
+
 /* Scan */
 dialog[data-view='scan'] {
   height: 100dvh;
