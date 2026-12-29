@@ -168,7 +168,7 @@ Opening a link shows **Shared products** in the one sheet, online or offline. Sa
 - If a ticked product has a price and the currency is still [undecided](#currency-and-reference-rates), ask for it first. The choice is stored at once, like in Settings.
 - Point out an unlikely [energy value](#5-capture-and-validate-a-product) beside its product.
 - Reject a link that is cut short, altered or from a newer app version, with the next step in plain words. A changed character never brings other products. Validate the contents like a restored backup and refuse missing or extra fields.
-- An iPhone opens links from other apps in the browser, where the installed app’s products are out of reach. The same happens on Android when the default browser did not install the app. Outside the installed app, offer **Copy link** and say where to paste it. Pasting the link, or the whole message around it, into **Name or barcode** opens the same offer. **Copy link** never includes that message.
+- A tapped link can open in the browser although the app is installed. An iPhone always does this, an Android phone may. The installed app can keep its products apart from the browser, so offer **Copy link** there and say where to paste it. Pasting the link, or the whole message around it, into **Name or barcode** opens the same offer. **Copy link** never includes that message.
 
 ### Settings
 

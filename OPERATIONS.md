@@ -118,11 +118,10 @@ Use the [fixture](#saved-collection-fixture) with p02 selected and p01 starred.
 The [browser tests](e2e/share.spec.ts) cover the link, the offer and offline use. Only real phones show what a chat app does with the message. Install the version under test on an Android phone and an iPhone. Send test products, because a link contains prices and shops. Preview and production links open different apps.
 
 1. Share one product from its sheet through WhatsApp. Then hold a row, tick ten and share those. Expect the whole link to be tappable up to its last character. If WhatsApp folds the message behind **Read more**, tap the link before and after unfolding it. Expect the same offer. A cut link must show **This link is incomplete or damaged** and save nothing.
-2. On Android with Chrome as the default browser, tap the link while proteinz is closed. Expect the installed app with **Shared products**. Half-enter a label, switch to WhatsApp and tap the link again. Expect the label unchanged with **Save or close this first. Then the shared products open.** Close the label and expect the offer.
-3. On the iPhone tap the link. Expect Safari with **Copy link**. Copy it, open proteinz from the Home Screen, tap the scan button and paste into **Name or barcode**. Expect the same offer. Save, close the app and reopen it in airplane mode. The product remains. If the tap opens the installed app instead, the copy step is no longer needed.
-4. Repeat step 3 on Android with another default browser, such as Samsung Internet.
-5. Tap the preview card above the link, if WhatsApp shows one. Expect the same offer. If proteinz opens without it, the card has dropped the products.
-6. Tick two rows, open the share menu and cancel. Expect the same ticks.
+2. On Android tap the link while proteinz is closed. Expect **Shared products** in the installed app or [in the browser](DECISIONS.md#9-pass-on-a-price-in-the-chat). If the app opened, half-enter a label, switch to WhatsApp and tap the link again. Expect the label unchanged with **Save or close this first. Then the shared products open.** Close the label and expect the offer.
+3. On the iPhone, and on Android if the browser opened, expect **Copy link** above the products. Copy it, open proteinz from the Home Screen, tap the scan button and paste into **Name or barcode**. Expect the same offer. Save, close the app and reopen it in airplane mode. The product remains.
+4. Tap the preview card above the link, if WhatsApp shows one. Expect the same offer. If proteinz opens without it, the card has dropped the products.
+5. Tick two rows, open the share menu and cancel. Expect the same ticks.
 
 ## Manual release checks
 
