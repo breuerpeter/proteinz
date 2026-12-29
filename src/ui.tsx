@@ -45,6 +45,8 @@ export function Dialog({ view, close, children }: { view?: string; close: () => 
 
 type PanelProps = {
   title: string
+  /** Ignore taps on and around the sheet. */
+  quiet?: boolean
   close: () => void
   back?: () => void
   actions?: ReactNode
@@ -52,7 +54,7 @@ type PanelProps = {
   children: ReactNode
 }
 
-export function Panel({ title, close, back, actions, footer, children }: PanelProps) {
+export function Panel({ title, quiet, close, back, actions, footer, children }: PanelProps) {
   const heading = useRef<HTMLHeadingElement>(null)
   const body = useRef<HTMLDivElement>(null)
   // The keyboard, a new Save bar and an error all take space. Keep the field being typed in above them.
@@ -69,7 +71,7 @@ export function Panel({ title, close, back, actions, footer, children }: PanelPr
   // Start at the title. That announces the view and keeps the on-screen keyboard closed.
   useLayoutEffect(() => heading.current?.focus({ preventScroll: true }), [])
   return (
-    <section className="panel">
+    <section className="panel" data-quiet={quiet || undefined}>
       <header className="sheet-head">
         {back && (
           <Button variant="secondary" size="icon" className="round" aria-label="Back" onClick={back}>

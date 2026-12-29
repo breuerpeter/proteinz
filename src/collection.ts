@@ -5,9 +5,10 @@ import { tripKey, withTrip } from './upgrade'
 
 /** One change to the newest data. Returning nothing refuses it, for example for an outdated edit. */
 export type Change = (data: Data) => Data | undefined
-export type Write = (change: Change) => Promise<boolean>
+/** Resolves to the data that the change was applied to, or to nothing if it was refused or not stored. */
+export type Write = (change: Change) => Promise<Data | undefined>
 type Stored = { data: Data; revision: number }
-type Entry = { change: Change; done: (ok: boolean) => void }
+type Entry = { change: Change; done: (before?: Data) => void }
 
 /**
  * The screen shows a change at once. Storage follows one transaction at a time, and each change is
@@ -26,14 +27,15 @@ export function useCollection() {
     setView(state.current)
   }
 
-  async function store(batch: Entry[]): Promise<boolean[]> {
+  async function store(batch: Entry[]): Promise<(Data | undefined)[]> {
     for (;;) {
       const { data, revision } = state.current.stored!
       let next = data
       const accepted = batch.map(({ change }) => {
-        const result = change(next)
-        next = result ?? next
-        return !!result
+        const before = next
+        const result = change(before)
+        next = result ?? before
+        return result && before
       })
       try {
         let updated = revision + 1
@@ -56,7 +58,7 @@ export function useCollection() {
         }
         update({ queue: state.current.queue.slice(batch.length) })
         setError(failure)
-        return batch.map(() => false)
+        return batch.map(() => undefined)
       }
     }
   }

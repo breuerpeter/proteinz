@@ -151,6 +151,10 @@ describe('share links', () => {
     // A link that the sender typed stays private, and the label is still credited.
     const [typed] = await readLink(await shareLink([{ ...skyr, url: 'https://shop.example/a' }], fresh()))
     expect([typed.p.url, typed.p.importedAt]).toEqual(['', skyr.importedAt])
+    // So does one that happens to be another product page.
+    const page = { url: skyr.url.replace('4337256114837', '20005122'), origins: { url: 'Edited' } }
+    const [other] = await readLink(await shareLink([{ ...skyr, ...page }], fresh()))
+    expect([other.p.url, other.p.importedAt]).toEqual(['', skyr.importedAt])
   })
 
   it('fits about 20 complete labels in one link', async () => {
@@ -228,6 +232,23 @@ describe('share links', () => {
     ]) {
       await expect(readLink(bad), bad.slice(0, 100)).rejects.toThrow(/incomplete/)
     }
+  })
+
+  it('never takes a changed character for other products', async () => {
+    const contents = (shared: Shared[]) =>
+      JSON.stringify(shared.map(({ p, category }) => [{ ...p, category: 0 }, category?.name]))
+    const sent = contents(await readLink(link))
+    const last = link.indexOf('&v=1') - 1
+    for (let at = link.indexOf('=') + 1; at <= last; at++)
+      for (const letter of 'AQgwdef/') {
+        if (letter === link[at]) continue
+        const altered = link.slice(0, at) + letter + link.slice(at + 1)
+        const got = await readLink(altered).then(contents, (e: Error) => e.message)
+        // Compressed data has a few unused bits. A change there still brings the same products.
+        if (got !== sent) expect(got).toMatch(/incomplete/)
+        // So can the last character. It ends in c here, and only such bits make it d, e or f.
+        if (at === last) expect(got, letter).toMatch(/incomplete/)
+      }
   })
 
   it('refuses a link far longer than the app would make', async () => {
@@ -525,6 +546,9 @@ describe('shared products and the list', () => {
     const earlier = '2026-11-01T10:00:00.000Z'
     expect(after({ url: typed, importedAt: null }, imported)).toEqual([typed, skyr.importedAt])
     expect(after({ url: '', importedAt: null }, imported)).toEqual([skyr.url, skyr.importedAt])
+    const typedPage = { url: page('20005122'), importedAt: null, origins: { url: 'Edited' } }
+    expect(after(typedPage, imported)).toEqual([page('20005122'), skyr.importedAt])
+    expect(after({ ...typedPage, url: '' }, imported)).toEqual([skyr.url, skyr.importedAt])
     expect(after({ url: page('20005122'), importedAt: earlier }, imported)).toEqual([
       skyr.url,
       skyr.importedAt,

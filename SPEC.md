@@ -60,15 +60,15 @@ Tap any other row to change the reference in place. Tap the dock or the highligh
 
 Act when the finger lifts. A shorter drag, a canceled gesture or a mostly vertical one changes nothing and never selects a row. Preserve vertical scrolling and keep horizontal drags on the wheel independent. The row follows the finger and shows the outcome before release.
 
-Act on the swiped row’s ID, even when another product is selected. Keep that reference, sort and category. Deleting the selected product selects the leader of the current view. **Undo** stays for 7 seconds, and for as long as it has focus. It restores the product, its star, its place in storage and the previous selection. Deletions made while the message is open share one Undo. Never show a browser confirmation for a deletion.
+Act on the swiped row’s ID, even when another product is selected. Keep that reference, sort and category. Deleting the selected product selects the leader of the current view. **Undo** stays for 7 seconds, and for as long as it has focus. It restores the product as it was stored, even if another tab had just changed it, with its star, its place in storage and the previous selection. Offer it again after a failed write. Deletions made while the message is open share one Undo. Never show a browser confirmation for a deletion.
 
 ### Selecting several products
 
 Holding a row ticks it. From then on a tap ticks or unticks a row. The number of ticked products, **Select all** and a bar with **Stop selecting**, **Share** and **Delete** take the places of the two pickers and the dock. The names move aside for the ticks. Rows, amounts, stars and the scroll position stay where they are.
 
-- Swipes do nothing meanwhile, and no row is highlighted. Differences still compare with the product selected before.
+- Swipes and other drags do nothing meanwhile, and no row is highlighted. Differences still compare with the product selected before.
 - **Select all** ticks every product in view, then changes to **Select none**.
-- **Delete** removes the ticked products at once and offers one **Undo** for all of them, like a [swipe](#row-actions). Keep the ticks after a failed write.
+- **Delete** removes the ticked products at once and offers one **Undo** for all of them, like a [swipe](#row-actions). After a failed write keep the ticks and the category in view.
 - **Share** sends the ticked products in [one link](#share-products). Selecting ends once they are handed over. Keep the ticks if the share menu is canceled or fails.
 - **Stop selecting**, **Escape**, the back gesture of an installed Android app, Settings and opening a sheet end it. The earlier product is selected again.
 - With one product, leave out the number and **Select several**, so its row does not move.
@@ -142,9 +142,9 @@ Create the category only when saving the product. Cancelling an edit creates not
 
 ### Share products
 
-**Share** hands one message to the phone’s share menu, with up to three product names, the number of others and a single link. The [selection bar](#selecting-several-products) shares the ticked products and the [product sheet](#product-sheet) shares its own. Without a share menu, copy the link and say **Link copied**. Canceling the menu is not an error. Sharing never changes a product, a star or the comparison.
+**Share** hands one message to the phone’s share menu, with up to three product names, the number of others and a single link. The [selection bar](#selecting-several-products) shares the ticked products and the [product sheet](#product-sheet) shares its own. Without a share menu, copy the link and say **Link copied**, leaving an open **Undo** in place. Canceling the menu is not an error. Sharing never changes a product, a star or the comparison.
 
-The link itself carries the products, so nothing is uploaded and it never expires. Include the label with its weight basis, category, price, currency, price date, shop and any Open Food Facts credit. Leave out DIAAS, leucine, notes, stars, typed source links and settings. A product without a price can be shared too. The link holds the stored label, so disable **Share** in the product sheet while something there differs from it.
+The link itself carries the products, so nothing is uploaded and it never expires. Include the label with its weight basis, category, price, currency, price date, shop and any Open Food Facts credit. Leave out DIAAS, leucine, notes, stars, typed source links and settings. A product without a price can be shared too. The link holds the stored label, so disable **Share** in the product sheet while a change there or in another tab makes the two differ.
 
 Limit a link to 2,000 characters, about 20 complete labels. Beyond that send nothing, say how many fit and keep the ticks.
 
@@ -162,12 +162,12 @@ Opening a link shows **Shared products** in the one sheet, online or offline. Sa
 - Replacing a match keeps its identity, category, DIAAS, leucine, notes, star and typed source link, and any price, brand or barcode missing from the link. A different price brings its own date and shop, even when blank. For an unchanged price keep the later date with its shop, or the known shop if only one is known.
 - Match a new product’s custom category by name. Otherwise create it together with the product. Take DIAAS and leucine from the recipient’s category.
 - Tick new products once, when the sheet opens. After that, a tick counts only for the comparison it was made for. If another tab has changed that comparison, save nothing, show the new one unticked and say so.
-- After saving, select the first of the saved products.
+- After saving, select the first of the saved products. A failed write changes neither the selection nor the category in view.
 - Dismissing the sheet saves nothing and removes the products from the address, so a reload stays quiet. An app update, a failed write or a conflict keeps the offer. Another link, tapped or pasted, takes its place, even while it waits.
-- Never cover a label with changes. The offer waits, and the open sheet shows **Save or close this first. Then the shared products open.** Compare with the label as it was saved. Any other sheet closes at once instead, even with a scanned pack that has no typed price yet. Selecting ends, and a barcode lookup that is still running stops. **Undo** for a label or deletion waits until the offer closes. The offer ignores taps for its first half second, so a double tap on the label cannot save or dismiss products unseen.
+- Never cover a label with changes. The offer waits, and the open sheet shows **Save or close this first. Then the shared products open.** **Select several** there starts after the offer. Compare with the label as it was saved. Any other sheet closes at once instead, even with a scanned pack that has no typed price yet. Selecting ends, and a barcode lookup that is still running stops. **Undo** for a label or deletion waits until the offer closes. Every offer ignores taps for its first half second, so a double tap on a label or an earlier offer cannot save or dismiss products unseen.
 - If a ticked product has a price and the currency is still [undecided](#currency-and-reference-rates), ask for it first. The choice is stored at once, like in Settings.
 - Point out an unlikely [energy value](#5-capture-and-validate-a-product) beside its product.
-- Reject a link that is cut short, altered or from a newer app version, with the next step in plain words. Validate the contents like a restored backup and refuse missing or extra fields.
+- Reject a link that is cut short, altered or from a newer app version, with the next step in plain words. A changed character never brings other products. Validate the contents like a restored backup and refuse missing or extra fields.
 - An iPhone opens links from other apps in the browser, where the installed app’s products are out of reach. The same happens on Android when the default browser did not install the app. Outside the installed app, offer **Copy link** and say where to paste it. Pasting the link, or the whole message around it, into **Name or barcode** opens the same offer. **Copy link** never includes that message.
 
 ### Settings

@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { createRoot } from 'react-dom/client'
-import { useCollection } from './collection'
+import { useCollection, type Change } from './collection'
 import {
   complete,
   copySize,
@@ -74,8 +74,6 @@ type Undo =
   | { text: string; task: Task }
   // Deletions made while the message is open share it. The reference is the product selected before them.
   | { text: string; removed: Removed[]; reference?: string }
-  // Nothing to undo, only something to say.
-  | { text: string }
 
 const samePrice = (a: Product, b: Product) =>
   a.priceCents === b.priceCents && a.priceCurrency === b.priceCurrency
@@ -90,14 +88,19 @@ function App() {
   const [filter, setFilter] = useState<number>()
   const [task, setTask] = useState<Task>()
   const [sheet, setSheet] = useState<'settings' | 'offline'>()
-  // Products picked for one action. A sheet ends that, so the two never overlap.
-  const [ticked, tick] = useState<string[]>()
   const [undo, setUndo] = useState<Undo>()
+  const [copied, setCopied] = useState(false)
   const [incoming, setIncoming] = useState<Incoming>()
+  // Products picked for one action. A sheet ends that. Picks made behind one wait until it closes.
+  const [picked, tick] = useState<string[]>()
+  const ticked = task || sheet || incoming ? undefined : picked
   const [returned, setReturned] = useState<string[]>([])
   const [loading, setLoading] = useState(false)
   const [online, setOnline] = useState(navigator.onLine)
   const request = useRef<AbortController | null>(null)
+  // What is open now, for a share menu that finishes later.
+  const latest = useRef({ task, picked })
+  latest.current = { task, picked }
 
   useEffect(() => {
     const network = () => setOnline(navigator.onLine)
@@ -189,31 +192,44 @@ function App() {
   function leader(products: Product[], category?: number) {
     return listing(inView(products, category), settings.sort, fx)[0]?.product
   }
+  /** The list shows a change and the product it selects at once. A failed write takes both back. */
+  async function writeAndSelect(change: Change, p?: Product) {
+    if (p) select(p)
+    const before = await write(change)
+    if (!before && p) {
+      select(home)
+      setFilter(filter)
+    }
+    return before
+  }
   async function removeProducts(ids: string[]) {
-    const { data: rest, removed } = remove(data!, ids)
-    if (!removed.length) return
-    const earlier = undo && 'removed' in undo ? undo : undefined
-    const all = [...(earlier?.removed ?? []), ...removed]
-    const text = all.length > 1 ? all.length + ' products deleted' : removed[0].product.name + ' deleted'
+    const { data: rest, removed: shown } = remove(data!, ids)
+    if (!shown.length) return
     const current = home && ids.includes(home.id) ? home : undefined
+    const next = current && (leader(rest.products, category) ?? leader(rest.products))
     go()
     setReturned([])
-    setUndo({ text, removed: all, reference: earlier?.reference ?? current?.id })
-    if (current) select(leader(rest.products, category) ?? leader(rest.products))
-    if (await write((data) => remove(data, ids).data)) return
-    setUndo(earlier)
-    tick(ticked)
-    if (current) select(current)
+    const before = await writeAndSelect((data) => remove(data, ids).data, next)
+    if (!before) return tick((now) => now ?? ticked)
+    // Another tab can have changed or deleted these since they were shown. Undo returns what this write took.
+    const { removed } = remove(before, ids)
+    if (!removed.length) return
+    setUndo((now) => {
+      const earlier = now && 'removed' in now ? now : undefined
+      const all = [...(earlier?.removed ?? []), ...removed]
+      const text = all.length > 1 ? all.length + ' products deleted' : removed[0].product.name + ' deleted'
+      return { text, removed: all, reference: earlier?.reference ?? current?.id }
+    })
   }
-  function runUndo() {
+  async function runUndo() {
     if (!undo) return
     setUndo(undefined)
     if ('task' in undo) return go(undo.task)
-    if (!('removed' in undo)) return
     const { removed, reference } = undo
     setReturned(removed.map(({ product }) => product.id))
-    void write((data) => restore(data, removed))
-    if (reference) select(removed.find(({ product }) => product.id === reference)?.product)
+    const current = removed.find(({ product }) => product.id === reference)?.product
+    if (await writeAndSelect((data) => restore(data, removed), current)) return
+    setUndo((now) => now ?? undo)
   }
 
   async function share(products: Product[]) {
@@ -228,7 +244,7 @@ function App() {
         await navigator.share({ text: names.join(', ') + more + '\n' + link })
       else {
         await navigator.clipboard.writeText(link)
-        setUndo({ text: 'Link copied' })
+        setCopied(true)
       }
     } catch (e) {
       // Leaving the menu, or a second tap while it opens, is not a failure.
@@ -237,8 +253,7 @@ function App() {
       return
     }
     // Some menus leave the page usable. End only what this one was opened from.
-    setTask((now) => (now === task ? undefined : now))
-    tick((now) => (now === ticked ? undefined : now))
+    if (latest.current.task === task && latest.current.picked === picked) go()
   }
   function closeOffer() {
     // Another link can arrive while this one is being saved. Leave the newer offer open.
@@ -249,13 +264,10 @@ function App() {
   async function saveShared({ shared }: Incoming, chosen: Proposal[]) {
     setError('')
     const keys = chosen.map(({ key }) => key)
-    // The list shows the products at once. Selecting one of them later would scroll it a second time.
-    select(chosen[0].p)
-    if (await write((data) => accept(data, shared, keys))) {
+    if (await writeAndSelect((data) => accept(data, shared, keys), chosen[0].p)) {
       persist()
       return closeOffer()
     }
-    select(home)
     if (!accept(collection.read(), shared, keys))
       setError('Your list changed. Check the products again before saving.')
   }
@@ -418,6 +430,7 @@ function App() {
         />
       )
     const { draft } = task
+    const { base } = draft
     if (task.view === 'price')
       return (
         <Keypad
@@ -449,7 +462,8 @@ function App() {
         price={() => go({ view: 'price', draft: { ...draft }, back: task })}
         save={() => void submit(draft)}
         star={setStar}
-        share={() => void share(products.filter(({ id }) => id === draft.p.id))}
+        // A link carries the stored label. Settle any difference first, so that it is the one shown here.
+        share={base && !hasChanges(draft) && !conflict(task) ? () => void share([base]) : undefined}
         copy={() => go({ view: 'product', draft: copySize(draft) })}
         select={() => {
           close()
@@ -526,12 +540,9 @@ function App() {
       />
       {/* An offer covers this message, so it waits with its time to undo. */}
       {undo && (task || !incoming) && (
-        <UndoMessage
-          text={undo.text}
-          undo={'task' in undo || 'removed' in undo ? runUndo : undefined}
-          done={() => setUndo(undefined)}
-        />
+        <UndoMessage text={undo.text} undo={() => void runUndo()} done={() => setUndo(undefined)} />
       )}
+      {copied && <UndoMessage text="Link copied" done={() => setCopied(false)} />}
       {(task || incoming) && (
         <Dialog view={task ? task.view : 'shared'} close={task ? close : closeOffer}>
           {task

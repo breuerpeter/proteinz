@@ -14,6 +14,7 @@ import {
   quark,
   row,
   rows,
+  setPrice,
 } from './labels'
 import { button, dialog, expectFirstRun, field, positions, prompts, settled, stored } from './navigation'
 
@@ -40,9 +41,15 @@ test('holding a row ticks it, and until that ends a tap ticks rows instead of se
   await expect(row(page, arla).locator('.ranked')).toHaveAttribute('aria-pressed', 'true')
   await row(page, cremige).click()
   await expect(ticked(page)).toHaveText([arla, ja])
-  // A row takes no swipes meanwhile.
-  await drag(row(page, quark), -200)
-  await drag(row(page, quark), 100)
+  // A drag neither swipes a row nor ticks it meanwhile, even if it ends on the same row.
+  for (const [dx, dy] of [
+    [-200, 0],
+    [100, 0],
+    [0, 30],
+  ]) {
+    await drag(row(page, quark), dx, dy)
+    await expect(ticked(page)).toHaveText([arla, ja])
+  }
   await expect(names(page)).toHaveText(order)
   await expect(page.locator('.row[data-starred] .name')).toHaveText([ja])
   await expect(dialog(page)).toHaveCount(0)
@@ -112,6 +119,27 @@ test('several products go at once, and one Undo restores them with a deletion th
   expect(messages).toEqual([])
 })
 
+test('Undo returns what was deleted, even if another tab had changed it since it was shown', async ({
+  page,
+  context,
+}) => {
+  await comparison(page)
+  await hold(row(page, ja))
+  await row(page, arla).click()
+  const other = await context.newPage()
+  await other.goto('/')
+  await drag(row(other, ja), 100)
+  await expect(other.locator('.row[data-starred]')).toHaveCount(0)
+  await setPrice(other, '89')
+  const before = await stored(other)
+  expect(before).toMatchObject({ starred: [], products: [{}, {}, {}, { name: arla, priceCents: 89 }] })
+  await button(page, 'Delete').click()
+  await expect(names(page)).toHaveText([quark, cremige])
+  await button(page, 'Undo').click()
+  await expect(rows(page)).toHaveCount(4)
+  await expect.poll(() => stored(page)).toEqual(before)
+})
+
 test('Select all takes only the products of the category in view', async ({ page }) => {
   await comparison(page)
   await field(page, 'Category').selectOption({ label: 'Skyr' })
@@ -131,18 +159,31 @@ test('Select all takes only the products of the category in view', async ({ page
   await expect(activeRow(page).locator('.name')).toHaveText(arla)
 })
 
-test('a failed deletion says so and keeps the ticks for another try', async ({ page }) => {
+test('a failed deletion or Undo says so and leaves everything ready for another try', async ({ page }) => {
   await comparison(page)
+  const alert = page.getByRole('alert')
+  await field(page, 'Category').selectOption({ label: 'Skyr' })
   await hold(row(page, ja))
-  await row(page, arla).click()
+  await button(page, 'Select all').click()
   await failNextWrite(page)
   await button(page, 'Delete').click()
-  await expect(page.getByRole('alert')).toContainText('Storage full')
-  await expect(ticked(page)).toHaveText([arla, ja])
+  await expect(alert).toContainText('Storage full')
+  // The category stays in view, so Select all cannot reach any other product now.
+  await expect(names(page)).toHaveText([arla, ja, cremige])
+  await expect(ticked(page)).toHaveCount(3)
   await expect(toast(page)).toHaveCount(0)
   await button(page, 'Delete').click()
-  await expect(names(page)).toHaveText([quark, cremige])
-  await expect(page.getByRole('alert')).toHaveCount(0)
+  await expect(names(page)).toHaveText([quark])
+  await expect(alert).toHaveCount(0)
+  await failNextWrite(page)
+  await button(page, 'Undo').click()
+  await expect(alert).toContainText('Storage full')
+  await expect(names(page)).toHaveText([quark])
+  await expect(toast(page)).toContainText('3 products deleted')
+  await button(page, 'Undo').click()
+  await expect(names(page)).toHaveText(order)
+  await expect(activeRow(page).locator('.name')).toHaveText(arla)
+  await expect(alert).toHaveCount(0)
 })
 
 test('the keyboard selects several products from the product sheet and Escape stops', async ({ page }) => {
@@ -200,19 +241,25 @@ test('a list with one product can select it without moving it', async ({ page })
 })
 
 for (const colorScheme of ['light', 'dark'] as const) {
-  test('ticks leave amounts and rows in place on a narrow phone in ' + colorScheme, async ({ page }) => {
+  test('selecting leaves a scrolled list in place on a narrow phone in ' + colorScheme, async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 640 })
     await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' })
-    await comparison(page)
-    const anchors = () =>
-      page
-        .locator('.row, .row .star, .row .amount, .row .gap, .rank-list, .gear')
-        .evaluateAll((all) =>
-          all.map((el) => [el.className, el.getBoundingClientRect().right, el.getBoundingClientRect().y]),
-        )
-    const before = await anchors()
-    await hold(row(page, ja))
-    expect(await anchors()).toEqual(before)
+    await collection(
+      page,
+      Array.from({ length: 12 }, (_, i) => 'p' + String(i + 1).padStart(2, '0')),
+    )
+    await page.locator('.rank-list').evaluate((el) => (el.scrollTop = 240))
+    const before = await positions(page)
+    expect(before[0]).toBe(240)
+    // Names move aside for the ticks, and the pickers and the dock's buttons for others. Nothing else moves.
+    const fixed = (all: typeof before) =>
+      all.filter((entry) => !/name|shelf|picker|dock-/.test(String(Array.isArray(entry) ? entry[1] : entry)))
+    expect(fixed(before).length).toBeGreaterThan(12 * 5)
+    await hold(rows(page).nth(3))
+    expect(fixed(await positions(page))).toEqual(fixed(before))
+    await rows(page).nth(4).click()
+    await expect(count(page)).toHaveText('2 selected')
+    expect(fixed(await positions(page))).toEqual(fixed(before))
     const gaps = await rows(page).evaluateAll((all) =>
       all.map((el) => {
         const tick = el.querySelector('.tick')!.getBoundingClientRect()
@@ -226,6 +273,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
       const { width, height } = (await button(page, name).boundingBox())!
       expect(Math.min(width, height), name).toBeGreaterThanOrEqual(44)
     }
+    await stop(page).click()
+    expect(await positions(page)).toEqual(before)
   })
 }
 

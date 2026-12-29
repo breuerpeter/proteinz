@@ -8,6 +8,8 @@ export const offPage = 'https://world.openfoodfacts.org/product/'
 /** The code in the address of a product page, or nothing for any other link. */
 export const offCode = (url: string) =>
   (url.startsWith(offPage) && /^\d+$/.exec(url.slice(offPage.length))?.[0]) || ''
+/** The same for the page that a label was imported from. A link that the shopper typed is never that. */
+export const sourceCode = ({ url, origins }: Product) => (origins.url === 'Edited' ? '' : offCode(url))
 export type Hit = { code: string; name: string; brand: string; quantity: string }
 type Row = Record<string, unknown>
 const unavailable = 'Online lookup unavailable. Enter the label manually.'

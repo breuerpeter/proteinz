@@ -37,6 +37,17 @@ const found = (code: string) => ({
   nutriments: { proteins_100g: 11, 'energy-kcal_100g': 65, fiber_100g: 0.4 },
 })
 
+/** Every lookup waits until the returned function is called. */
+async function holdLookups(page: Page) {
+  let answer = () => {}
+  const held = new Promise<void>((resolve) => (answer = resolve))
+  await page.route('**/api/off/product', async (route) => {
+    await held
+    await route.fulfill({ json: { product: found('4337256114837') } }).catch(() => {})
+  })
+  return answer
+}
+
 /** Record what reaches the phone's share menu. Each given error ends one attempt. */
 async function mockShareMenu(page: Page, ...errors: string[]) {
   await page.addInitScript((errors) => {
@@ -125,9 +136,17 @@ test('without a share menu the product sheet copies a link to the stored label',
   await field(page, 'Name').fill('Half a name')
   await expect(button(page, 'Share')).toBeDisabled()
   await field(page, 'Name').fill(arla)
+  await expect(button(page, 'Share')).toBeEnabled()
+  await button(page, 'Close').click()
+  await drag(row(page, ja), -200)
+  await expect(rows(page)).toHaveCount(3)
+  await openProduct(page)
   await button(page, 'Share').click()
   await expect(dialog(page)).toHaveCount(0)
-  await expect(toast(page)).toHaveText('Link copied')
+  // The message leaves the deletion before it open to Undo.
+  await expect(toast(page)).toHaveText([ja + ' deletedUndo', 'Link copied'])
+  await button(page, 'Undo').click()
+  await expect(rows(page)).toHaveCount(4)
   const link = await copied(page)
   await page.goto('about:blank')
   await page.goto(link)
@@ -160,20 +179,76 @@ test('too many products or a failing share menu say so and keep the ticks', asyn
   expect((await shared())[1].text).toMatch(/^Skyr \S+, Skyr \S+, Skyr \S+ and 2 more\n/)
 })
 
-test('a share menu that finishes late leaves a sheet opened meanwhile alone', async ({ page }) => {
+test('a share menu that finishes late leaves rows ticked and a sheet opened meanwhile alone', async ({
+  page,
+}) => {
   await page.addInitScript(() => {
     navigator.share = () => new Promise((resolve) => Object.assign(window, { finish: resolve }))
   })
   await comparison(page)
+  /** Press Share, do something else in the app, and only then finish the menu. */
+  async function shareDuring(meanwhile: () => Promise<unknown>) {
+    await button(page, 'Share').click()
+    await page.waitForFunction(() => 'finish' in window)
+    await meanwhile()
+    await page.evaluate(() => {
+      const { finish } = window as { finish?: () => void }
+      delete (window as { finish?: () => void }).finish
+      finish!()
+    })
+    await page.waitForTimeout(200)
+  }
   await hold(row(page, ja))
-  await button(page, 'Share').click()
-  await page.waitForFunction(() => 'finish' in window)
-  await button(page, 'Stop selecting').click()
-  await openProduct(page)
-  await field(page, 'Name').fill('Half a name')
-  await page.evaluate(() => Reflect.get(window, 'finish')())
-  await page.waitForTimeout(200)
+  await shareDuring(() => row(page, arla).click())
+  await expect(ticked(page)).toHaveText([arla, ja])
+  await shareDuring(async () => {
+    await button(page, 'Stop selecting').click()
+    await openProduct(page)
+  })
+  await shareDuring(() => field(page, 'Name').fill('Half a name'))
   await expect(field(page, 'Name')).toHaveValue('Half a name')
+})
+
+test('a product that changed in another tab is shared only as the shopper sees it', async ({
+  page,
+  context,
+}) => {
+  const shared = await mockShareMenu(page)
+  await take(page, change({ 3: '' }))
+  await openProduct(page)
+  const other = await context.newPage()
+  await other.goto('/')
+  await setPrice(other, '89')
+  // The star is the first change here that meets the newer list.
+  await button(page, 'Star').click()
+  await expect(dialog(page).getByRole('alert')).toContainText('This product changed in another tab.')
+  await expect(priceTile(page)).toContainText('€1.29')
+  await expect(button(page, 'Share')).toBeDisabled()
+  await button(page, 'Use the newer version').click()
+  await expect(priceTile(page)).toContainText('€0.89')
+  await button(page, 'Share').click()
+  await expect(dialog(page)).toHaveCount(0)
+  const [{ text }] = await shared()
+  await page.goto('about:blank')
+  await page.goto(text!.split('\n')[1])
+  await expect(offer(page)).toContainText(ja + 'No changes')
+})
+
+test('a barcode lookup stops when its product has been shared', async ({ page }) => {
+  await mockShareMenu(page)
+  const answer = await holdLookups(page)
+  await take(page, skyr)
+  await openProduct(page)
+  await openMore(page)
+  await button(page, 'Fill in from this barcode').click()
+  await expect(button(page, 'Looking up…')).toBeVisible()
+  await button(page, 'Share').click()
+  await expect(dialog(page)).toHaveCount(0)
+  await button(page, 'Settings').click()
+  answer()
+  await page.waitForTimeout(300)
+  await expect(page.locator('dialog[open]')).toHaveCount(1)
+  await expect(dialog(page)).toHaveAccessibleName('Settings')
 })
 
 test('a link on a new device stores the product only after Save', async ({ page }) => {
@@ -261,28 +336,62 @@ test('a link waits for a half-entered label, and Undo still returns that label a
   await expect(waiting(page)).toHaveCount(0)
 })
 
-for (const target of ['on Save', 'outside the sheet']) {
-  test('a double tap ' + target + ' leaves the offer that follows undecided', async ({ page }) => {
+for (const [tap, then] of [
+  ['on Save', [ja, 'Bar']],
+  ['outside the sheet', [ja]],
+  ['on Save of an earlier offer', [ja, 'Bar']],
+] as const) {
+  test('a double tap ' + tap + ' leaves the offer that follows undecided', async ({ page }) => {
+    await page.clock.install()
     await take(page, change({ 3: '' }))
-    // Give a slow test machine time for the second tap.
-    const slow = (part: string, first: string) =>
-      `dialog[data-view='shared']${part} { animation-duration: ${first}, 30s !important }`
-    await page.addStyleTag({ content: slow('', '0.32s') + slow('::backdrop', '0.2s') })
-    await openProduct(page)
-    await field(page, 'Name').fill('My Skyr')
-    await receive(page, linkTo(another('Bar')))
-    await expect(waiting(page)).toBeVisible()
+    if (tap === 'on Save of an earlier offer') await receive(page, linkTo(another('Earlier')))
+    else {
+      await openProduct(page)
+      await field(page, 'Energy (kcal)').fill('66')
+      await receive(page, linkTo(another('Bar')))
+      await expect(waiting(page)).toBeVisible()
+    }
     await settled(page)
-    const { x, y, width, height } = (await button(page, 'Save').boundingBox())!
-    const [left, top] = target === 'on Save' ? [x + width / 2, y + height / 2] : [20, 20]
-    await page.mouse.click(left, top)
+    const save = dialog(page).getByRole('button', { name: /^Save/ })
+    // Save takes a real tap now, so an earlier offer no longer ignores them.
+    await save.click({ trial: true })
+    const { x, y, width, height } = (await save.boundingBox())!
+    const [left, top] = tap === 'outside the sheet' ? [20, 20] : [x + width / 2, y + height / 2]
+    // From here only the test moves the clock, however slow the machine is.
+    await page.clock.pauseAt(Date.now() + 60_000)
+    if (tap === 'on Save of an earlier offer') await receive(page, linkTo(another('Bar')))
+    else await page.mouse.click(left, top)
     await expect(box(page, 'Bar')).toBeChecked()
+    await page.mouse.click(left, top)
+    await page.clock.runFor(499)
     await page.mouse.click(left, top)
     await page.waitForTimeout(200)
     await expect(offer(page)).toBeVisible()
-    expect((await stored(page)).products).toHaveLength(1)
+    await page.clock.runFor(1)
+    await expect(page.locator('[data-quiet]')).toHaveCount(0)
+    await page.mouse.click(left, top)
+    await expect(dialog(page)).toHaveCount(0)
+    expect((await stored(page)).products.map((p) => p.name)).toEqual(then)
   })
 }
+
+test('Select several lets a waiting link go first', async ({ page }) => {
+  await take(page, change({ 3: '' }), another('Bar'))
+  await openProduct(page)
+  await field(page, 'Name').fill('Half a name')
+  await receive(page, linkTo(another('New')))
+  await expect(waiting(page)).toBeVisible()
+  await button(page, 'Select several').click()
+  await expect(box(page, 'New')).toBeChecked()
+  await expect(ticked(page)).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(dialog(page)).toHaveCount(0)
+  await expect(toast(page)).toContainText('Changes discarded')
+  await expect(ticked(page)).toHaveText([ja])
+  await page.keyboard.press('Escape')
+  await expect(ticked(page)).toHaveCount(0)
+  await expect(dock(page)).toBeVisible()
+})
 
 test('a link waits for facts that a lookup has just filled in', async ({ page }) => {
   await page.route('**/api/off/product', (route) =>
@@ -333,12 +442,7 @@ test('a link closes any sheet without changes and ends selecting', async ({ page
 })
 
 test('a barcode lookup stops when a link opens', async ({ page }) => {
-  let answer = () => {}
-  const held = new Promise<void>((resolve) => (answer = resolve))
-  await page.route('**/api/off/product', async (route) => {
-    await held
-    await route.fulfill({ json: { product: found('4337256114837') } }).catch(() => {})
-  })
+  const answer = await holdLookups(page)
   await page.goto('/')
   await submitCode(page, '4337256114837')
   await expect(dialog(page)).toContainText('Looking up')
@@ -539,6 +643,18 @@ test('a failed save shows why, and keeps the offer and its ticks for another try
   await expect(dialog(page)).toHaveCount(0)
   await expect(page.getByRole('alert')).toHaveCount(0)
   expect((await stored(page)).products).toHaveLength(15)
+})
+
+test('a failed save keeps the category that was in view behind the offer', async ({ page }) => {
+  await comparison(page)
+  await field(page, 'Category').selectOption({ label: 'Low-fat quark' })
+  await receive(page, linkTo(skyr))
+  await failNextWrite(page)
+  await button(offer(page), 'Save product').click()
+  await expect(offer(page).getByRole('alert')).toContainText('Storage full')
+  await button(offer(page), 'Close').click()
+  await expect(names(page)).toHaveText([quark])
+  await expect(activeRow(page).locator('.name')).toHaveText(quark)
 })
 
 test('the installed app opens a pasted message without looking it up', async ({ page, context, baseURL }) => {

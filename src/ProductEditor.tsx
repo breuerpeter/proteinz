@@ -32,7 +32,8 @@ type Props = {
   price: () => void
   save: () => void
   star: (id: string, on: boolean) => void
-  share: () => void
+  /** Missing while this sheet and the stored label differ. */
+  share?: () => void
   copy: () => void
   /** Go on in the list with this product ticked. */
   select: () => void
@@ -359,8 +360,7 @@ export default function ProductEditor(props: Props) {
         </details>
         {saved && (
           <div className="product-actions">
-            {/* A link carries the stored label, so save or discard any changes first. */}
-            <Button variant="ghost" disabled={hasChanges(draft)} onClick={props.share}>
+            <Button variant="ghost" disabled={!props.share} onClick={props.share}>
               <Share2 /> Share
             </Button>
             <Button variant="ghost" onClick={props.copy}>

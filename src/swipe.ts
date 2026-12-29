@@ -190,14 +190,15 @@ export function useSwipe(list: RefObject<HTMLElement | null>, actions: Actions) 
     const { signal } = abort
     let gesture: Gesture | undefined
     let timer = 0
-    // The click that ends a mouse swipe or a hold must not reach the row.
+    // The click that ends a mouse drag or a hold must not reach the row.
     let handled = false
 
     function down(e: PointerEvent) {
       handled = false
       const row = (e.target as Element).closest<HTMLElement>('.row')
-      if (!row || !e.isPrimary || e.button || selecting()) return
+      if (!row || !e.isPrimary || e.button) return
       gesture = { row, id: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, star: 0, active: false }
+      if (selecting()) return
       timer = window.setTimeout(() => {
         gesture = undefined
         handled = true
@@ -212,11 +213,12 @@ export function useSwipe(list: RefObject<HTMLElement | null>, actions: Actions) 
       if (!gesture.active) {
         if (Math.max(Math.abs(dx), dy) < 8) return
         clearTimeout(timer)
-        if (Math.abs(dx) <= dy * 1.3) {
+        handled = true
+        if (selecting() || Math.abs(dx) <= dy * 1.3) {
           gesture = undefined
           return
         }
-        gesture.active = handled = true
+        gesture.active = true
         gesture.x += Math.sign(dx) * 8
         el.setPointerCapture(e.pointerId)
       }

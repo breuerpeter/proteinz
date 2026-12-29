@@ -1,5 +1,5 @@
 import { newCategory } from './draft'
-import { kjOrigin, offCode, offPage } from './lookup'
+import { kjOrigin, offCode, offPage, sourceCode } from './lookup'
 import {
   blank,
   builtInCategories,
@@ -78,7 +78,7 @@ function pack(p: Product, categories: Category[]): Packed {
     p.priceConfirmedAt ? Date.parse(p.priceConfirmedAt) : null,
     p.retailer,
     p.importedAt ? Date.parse(p.importedAt) : null,
-    p.importedAt ? offCode(p.url) : '',
+    p.importedAt ? sourceCode(p) : '',
     p.origins.kcal === kjOrigin ? 1 : 0,
   ]
 }
@@ -123,6 +123,7 @@ function unpack(row: Packed, customCategory: (name: string) => Category): Shared
   return { p, category, spare: crypto.randomUUID() }
 }
 
+const base64 = (bytes: string) => btoa(bytes).replace(/=+$/, '')
 const convert = (data: BlobPart, through: CompressionStream | DecompressionStream) =>
   new Response(new Blob([data]).stream().pipeThrough(through))
 
@@ -132,7 +133,7 @@ export async function shareLink(products: Product[], { categories }: Pick<Data, 
   const zipped = await convert(json, new CompressionStream('deflate')).arrayBuffer()
   const text = Array.from(new Uint8Array(zipped), (byte) => String.fromCharCode(byte)).join('')
   // Chat apps can restyle _ and drop closing punctuation. Use plain Base64 and end on a digit.
-  return location.origin + '/#import=' + btoa(text).replace(/=+$/, '') + '&v=1'
+  return location.origin + '/#import=' + base64(text) + '&v=1'
 }
 
 const pattern = /#import=([A-Za-z0-9+/]*)(?:&v=(\d+))?/
@@ -148,9 +149,12 @@ export async function readLink(link: string): Promise<Shared[]> {
       'This link comes from a newer version of proteinz. Open the app online to update it, then try again.',
     )
   try {
-    // The zlib checksum catches a changed character. The size limit bounds the work.
+    // The zlib checksum catches changed contents. The size limit bounds the work.
     if (!version || payload.length > 4 * maxLink) throw new Error('Incomplete link')
-    const bytes = Uint8Array.from(atob(payload), (char) => char.charCodeAt(0))
+    const text = atob(payload)
+    // The last character can have spare bits, which decoding ignores.
+    if (base64(text) !== payload) throw new Error('Altered link')
+    const bytes = Uint8Array.from(text, (char) => char.charCodeAt(0))
     const rows: Packed[] = JSON.parse(await convert(bytes, new DecompressionStream('deflate')).text())
     if (!Array.isArray(rows) || !rows.length) throw new Error('Unexpected contents')
     const customs: Category[] = []

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Copy } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Item } from '@/components/ui/item'
@@ -39,6 +39,13 @@ export default function SharedProducts({
   // New products start ticked. After that, a tick counts only for the comparison it was made for.
   const [ticked, tick] = useState(() => rows.filter(({ mine }) => !mine).map(({ key }) => key))
   const [copied, setCopied] = useState('')
+  // An offer can follow a label or another offer in the same place. It ignores taps for half a second, so
+  // that a double tap there neither saves nor dismisses products unseen.
+  const [quiet, setQuiet] = useState(true)
+  useEffect(() => {
+    const timer = setTimeout(() => setQuiet(false), 500)
+    return () => clearTimeout(timer)
+  }, [])
   const added = rows.filter(({ mine }) => !mine)
   const known = rows.filter(({ mine }) => mine)
   const changed = known.filter(({ changes }) => changes.length)
@@ -82,6 +89,7 @@ export default function SharedProducts({
   return (
     <Panel
       title="Shared products"
+      quiet={quiet}
       close={close}
       footer={
         added.length + changed.length > 0 && (

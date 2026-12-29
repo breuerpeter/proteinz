@@ -1,7 +1,7 @@
 import { findMatch } from './draft'
 import { canonical } from './gtin'
 import { day, labelUnit, nutrientNames } from './label'
-import { offCode } from './lookup'
+import { sourceCode } from './lookup'
 import type { Category, Data, Product } from './model'
 import { decimalText, moneyFromCents } from './money'
 import { sameName, type Shared } from './shareLink'
@@ -61,7 +61,7 @@ function update(mine: Product, p: Product): Product {
   const { diaas, diaasConfidence, leucineMgPerG, leucineConfidence } = mine
   const sameCode = !p.barcode || canonical(p.barcode) === canonical(mine.barcode)
   // A product page follows the imported label. A link that the recipient typed stays.
-  const typedLink = !!mine.url && !offCode(mine.url)
+  const typedLink = !!mine.url && !sourceCode(mine)
   const next: Product = {
     ...p,
     ...newerPrice(mine, p),

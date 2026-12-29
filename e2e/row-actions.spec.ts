@@ -52,6 +52,8 @@ test('a drag short of the threshold, a diagonal one and a canceled one change no
   const width = (await target.boundingBox())!.width
   for (const dx of [80, -(width * 0.4 + 4)]) await drag(target, dx)
   await drag(target, 90, 110)
+  // This one ends on the row where it began.
+  await drag(target, 0, 30)
   await drag(target, 120, 0, true)
   await expect(target).toHaveAttribute('data-armed')
   await page.locator('.rank-list').dispatchEvent('pointercancel', { pointerId: 1 })
@@ -140,6 +142,7 @@ test('a failed star or deletion says so and puts the row back as it was', async 
   await expect(names(page)).toHaveText(order)
   await expect(activeRow(page).locator('.name')).toHaveText(arla)
   await expect(page.locator('.toast')).toHaveCount(0)
+  await settled(page)
   await drag(row(page, cremige), 100)
   await expect(starred(page)).toHaveCount(2)
   await expect(page.getByRole('alert')).toHaveCount(0)
