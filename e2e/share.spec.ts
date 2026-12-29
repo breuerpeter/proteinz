@@ -4,6 +4,7 @@ import {
   activeRow,
   arla,
   backup,
+  collection,
   comparison,
   dock,
   drag,
@@ -234,6 +235,32 @@ test('a product that changed in another tab is shared only as the shopper sees i
   await expect(offer(page)).toContainText(ja + 'No changes')
 })
 
+test('a price is shared with its latest stored date', async ({ page, context, browser }) => {
+  const shared = await mockShareMenu(page)
+  await take(page, skyr)
+  await openProduct(page)
+  const other = await context.newPage()
+  await other.goto(linkTo(change({ 18: Date.parse('2026-12-20T10:00:00Z') })))
+  await box(other, ja).check()
+  await button(offer(other), 'Save product').click()
+  await expect(dialog(other)).toHaveCount(0)
+  // The star is the first change here that meets the newer list. The same price is no conflict.
+  await button(page, 'Star').click()
+  await expect.poll(async () => (await stored(page)).starred).toHaveLength(1)
+  await expect(dialog(page).getByRole('alert')).toHaveCount(0)
+  await button(page, 'Share').click()
+  await expect(dialog(page)).toHaveCount(0)
+  const [{ text }] = await shared()
+  const phone = await browser.newContext({ locale: 'en-IE' })
+  try {
+    const friend = await phone.newPage()
+    await friend.goto(text!.split('\n')[1])
+    await expect(offer(friend)).toContainText('500 g · 20 Dec 2026 · REWE')
+  } finally {
+    await phone.close()
+  }
+})
+
 test('a barcode lookup stops when its product has been shared', async ({ page }) => {
   await mockShareMenu(page)
   const answer = await holdLookups(page)
@@ -374,6 +401,32 @@ for (const [tap, then] of [
     expect((await stored(page)).products.map((p) => p.name)).toEqual(then)
   })
 }
+
+test('Undo returns the star, category and notes of a product that a link has brought back', async ({
+  page,
+}) => {
+  const own = { barcode: '4337256114837', notes: 'Top shelf' }
+  await collection(page, ['p04', 'p01'], { starred: ['p01'], patch: { p01: own } })
+  const [, { category }] = (await stored(page)).products
+  await drag(row(page, ja), -200)
+  await expect(activeRow(page).locator('.name')).toHaveText(quark)
+  // The sender keeps it in another category and has seen another price.
+  await receive(page, linkTo(change({ 4: category + 1, 16: 119 })))
+  await button(offer(page), 'Save product').click()
+  await expect(dialog(page)).toHaveCount(0)
+  await expect(page.locator('.row[data-starred]')).toHaveCount(0)
+  await button(page, 'Undo').click()
+  await expect(page.locator('.row[data-starred] .name')).toHaveText([ja])
+  await expect(activeRow(page).locator('.name')).toHaveText(ja)
+  await expect(activeRow(page).locator('.shelf')).toHaveText('€1.19 · 500 g')
+  await expect
+    .poll(async () => (await stored(page)).products)
+    .toMatchObject([
+      { name: quark },
+      { name: ja, category, notes: 'Top shelf', priceCents: 119, retailer: 'REWE' },
+    ])
+  await expect(toast(page)).toHaveCount(0)
+})
 
 test('Select several lets a waiting link go first', async ({ page }) => {
   await take(page, change({ 3: '' }), another('Bar'))
@@ -530,16 +583,22 @@ test('changes elsewhere to a product left unticked never hold up the ticked ones
   expect((await stored(page)).products.map((p) => p.name)).toEqual(['Bar'])
 })
 
-test('an update keeps the recipient’s source link and credits the imported label', async ({ page }) => {
+test('an update names the source of a new label and keeps the recipient’s own link', async ({ page }) => {
   await take(page, skyr)
   await openProduct(page)
   await openMore(page)
   await field(page, 'Source link').fill('https://shop.example/skyr')
   await save(page)
-  await receive(
-    page,
-    linkTo(change({ 16: 119, 20: Date.parse('2026-12-10T10:00:00Z'), 21: '4337256114837' })),
-  )
+  const imported = { 20: Date.parse('2026-12-10T10:00:00Z'), 21: '4337256114837' }
+  // The same label stays the one that the recipient has typed.
+  await receive(page, linkTo(change({ 16: 119, ...imported })))
+  await expect(offer(page).getByRole('row')).toHaveText(['YoursShared', 'Price€1.29€1.19'])
+  await receive(page, linkTo(change({ 9: 66, ...imported })))
+  await expect(offer(page).getByRole('row')).toHaveText([
+    'YoursShared',
+    'Energy65 kcal66 kcal',
+    'Source–Open Food Facts · 10 Dec 2026',
+  ])
   await box(page, ja).check()
   await button(offer(page), 'Save product').click()
   await expect(dialog(page)).toHaveCount(0)

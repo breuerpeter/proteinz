@@ -534,12 +534,34 @@ describe('shared products and the list', () => {
     expect(next.products[0].origins).toEqual(marks)
   })
 
+  it('credits a new label to its source, and lists that beside the facts that bring it', async () => {
+    const imported = await readLink(linkTo(patch(skyrRow, { 16: 119 })))
+    const typed = { ...skyr, importedAt: null, url: '', origins: { protein: 'Edited' } }
+    // The label is the same, so it stays the recipient’s own. Only the price is new.
+    const [{ p, changes }] = propose(list(typed), imported)
+    expect(changes).toEqual([['Price', '€1.29', '€1.19']])
+    expect(p).toEqual({ ...typed, priceCents: 119 })
+    const source = 'Open Food Facts · 10 Dec 2026'
+    expect(propose(list({ ...typed, kcal: 66 }), imported)[0].changes).toEqual([
+      ['Price', '€1.29', '€1.19'],
+      ['Energy', '66 kcal', '65 kcal'],
+      ['Source', '–', source],
+    ])
+    const earlier = { ...skyr, importedAt: '2026-11-01T10:00:00.000Z' }
+    expect(propose(list(earlier), await readLink(linkTo(skyrRow)))[0].changes).toEqual([])
+    expect(propose(list({ ...earlier, kcal: 66 }), imported)[0].changes).toContainEqual([
+      'Source',
+      'Open Food Facts · 1 Nov 2026',
+      source,
+    ])
+  })
+
   it('keeps a typed source link and never drops the credit for an imported label', async () => {
     const imported = await readLink(linkTo(skyrRow))
     const manual = await readLink(linkTo(patch(skyrRow, { 16: 119, 20: null, 21: '' })))
     const page = (code: string) => 'https://world.openfoodfacts.org/product/' + code
     const after = (own: Partial<Product>, shared: Shared[]) => {
-      const { url, importedAt } = propose(list({ ...skyr, ...own }), shared)[0].p
+      const { url, importedAt } = propose(list({ ...skyr, kcal: 66, ...own }), shared)[0].p
       return [url, importedAt]
     }
     const typed = 'https://shop.example/skyr'

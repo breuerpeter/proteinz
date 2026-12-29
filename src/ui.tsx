@@ -1,7 +1,6 @@
 import { Button } from '@/components/ui/button'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowLeft, X } from 'lucide-react'
-import { offCode } from './lookup'
 import type { Data, Product, Sort } from './model'
 import { packPrice } from './math'
 import { decimalText, moneyFromCents, money, type Exchange } from './money'
@@ -104,10 +103,11 @@ export function Sheet({ close, ...panel }: Omit<PanelProps, 'back'>) {
   )
 }
 
-type MessageProps = { text: string; undo?: () => void; done: () => void }
-/** Stays for 7 seconds, and for as long as it has focus. */
-export function UndoMessage({ text, undo, done }: MessageProps) {
-  const [held, hold] = useState(false)
+type MessageProps = { text: string; growing?: boolean; undo?: () => void; done: () => void }
+/** Stays for 7 seconds, and for as long as it has focus or is about to cover more. */
+export function UndoMessage({ text, growing, undo, done }: MessageProps) {
+  const [focused, hold] = useState(false)
+  const held = focused || growing
   const finish = useRef(done)
   finish.current = done
   useEffect(() => {
@@ -155,11 +155,11 @@ export function portion(foodGrams: number, packs: number) {
   const count = +packs.toFixed(2)
   return (count === 0 ? '<' + decimalText(0.01) : decimalText(count)) + (count === 1 ? ' pack' : ' packs')
 }
-export function Credit({ url = '', inline = false }: { url?: string; inline?: boolean }) {
+export function Credit({ url, inline = false }: { url?: string; inline?: boolean }) {
   const Tag = inline ? 'span' : 'small'
   return (
     <Tag>
-      <a href={offCode(url) ? url : 'https://world.openfoodfacts.org/'} target="_blank" rel="noreferrer">
+      <a href={url || 'https://world.openfoodfacts.org/'} target="_blank" rel="noreferrer">
         Open Food Facts
       </a>{' '}
       (

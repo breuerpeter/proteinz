@@ -87,6 +87,14 @@ test('an imported label keeps one credit through edits and a reload', async ({ p
   await expect(page.getByRole('link', { name: 'ODbL' })).toHaveCount(1)
   await expect(page.getByText('Energy converted from kJ')).toBeVisible()
   await expect(field(page, 'Barcode')).toHaveValue(code)
+  // A page that the shopper types is a link of their own. This label did not come from it.
+  const typed = 'https://world.openfoodfacts.org/product/20005122'
+  await field(page, 'Source link').fill(typed)
+  await save(page)
+  await openProduct(page)
+  await openMore(page)
+  await expect(credit).toHaveAttribute('href', 'https://world.openfoodfacts.org/')
+  await expect(page.getByRole('link', { name: 'Open the source link' })).toHaveAttribute('href', typed)
 })
 
 test('a manual product shows its own source link and no lookup credit', async ({ page }) => {

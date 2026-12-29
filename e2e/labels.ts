@@ -199,6 +199,23 @@ export async function hold(target: Locator) {
   await mouse.up()
 }
 
+/** Keeps the next write to storage open, as a slow disk would, until the result is called. */
+export async function holdNextWrite(page: Page) {
+  await page.evaluate(() => {
+    const { put } = IDBObjectStore.prototype
+    IDBObjectStore.prototype.put = function (...args) {
+      IDBObjectStore.prototype.put = put
+      // A transaction stays open for as long as each answer leads to another request.
+      const wait = () => {
+        if (!('released' in window)) this.get('collection').onsuccess = wait
+      }
+      wait()
+      return put.apply(this, args)
+    }
+  })
+  return () => page.evaluate(() => void Object.assign(window, { released: true }))
+}
+
 /** Makes the next write to storage fail, as a full disk would. The result waits for that failure. */
 export async function failNextWrite(page: Page) {
   await page.evaluate(() => {

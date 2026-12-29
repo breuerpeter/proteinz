@@ -8,7 +8,7 @@ import { findMatch, hasChanges, lowEnergy, overweight, readNumber, type Draft } 
 import { useExchange } from './exchange'
 import { validGTIN } from './gtin'
 import { day, labelUnit, nutrientNames } from './label'
-import { kjOrigin, offCode } from './lookup'
+import { kjOrigin, sourceCode } from './lookup'
 import { limit, metrics } from './math'
 import { defaults, nutrients, type Data, type Product } from './model'
 import { decimalText, money, moneyFromCents } from './money'
@@ -212,7 +212,7 @@ export default function ProductEditor(props: Props) {
   }
 
   const title = !base && draft.copiedGrams !== undefined ? 'Another size' : p.name || 'New product'
-  const imported = p.importedAt && offCode(p.url)
+  const page = p.importedAt && sourceCode(p) ? p.url : ''
   return (
     <Panel
       title={title}
@@ -347,10 +347,10 @@ export default function ProductEditor(props: Props) {
           {p.origins.kcal === kjOrigin && <small>Energy converted from kJ</small>}
           {p.importedAt && (
             <small>
-              Label from <Credit url={p.url} inline /> · {day(p.importedAt)}
+              Label from <Credit url={page} inline /> · {day(p.importedAt)}
             </small>
           )}
-          {p.url && sourceUrl(p.url) && !imported && (
+          {p.url && sourceUrl(p.url) && !page && (
             <small>
               <a target="_blank" rel="noreferrer" href={p.url}>
                 Open the source link

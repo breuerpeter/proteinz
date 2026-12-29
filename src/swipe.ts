@@ -249,8 +249,8 @@ export function useSwipe(list: RefObject<HTMLElement | null>, actions: Actions) 
       if (active) cancel(row, from)
     }
     el.addEventListener('pointerdown', down, { signal })
-    el.addEventListener('pointermove', move, { signal })
-    // A mouse can leave the list before it lets go.
+    // A mouse can leave the list before it has moved far enough, or before it lets go.
+    window.addEventListener('pointermove', move, { signal })
     window.addEventListener('pointerup', up, { signal })
     window.addEventListener('pointercancel', drop, { signal })
     // Capture moves from the label to the list when a swipe starts. Only losing it from the list ends one.

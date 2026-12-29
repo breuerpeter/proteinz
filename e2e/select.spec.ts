@@ -79,6 +79,14 @@ test('only a still press of half a second starts selecting', async ({ page }) =>
     await mouse.up()
     await expect(activeRow(page).locator('.name')).toHaveText(arla)
   }
+  // A quick mouse is above the list before it has moved far enough on a row.
+  const { y: top } = (await rows(page).first().boundingBox())!
+  await mouse.move(x, top + 3)
+  await mouse.down()
+  await mouse.move(x, top - 30)
+  await page.clock.runFor(2000)
+  await expect(ticked(page)).toHaveCount(0)
+  await mouse.up()
   await mouse.move(x, y)
   await mouse.down()
   await page.clock.runFor(450)

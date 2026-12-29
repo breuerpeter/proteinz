@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { starters } from './test-products'
-import { fresh } from './model'
+import { fresh, type Product } from './model'
+import { validate } from './storage'
 import {
   start,
   save,
@@ -12,6 +13,7 @@ import {
   overweight,
   changeCategory,
   findMatch,
+  findReturned,
   readNumber,
   star,
   remove,
@@ -92,6 +94,35 @@ describe('draft safety', () => {
     expect(restore(full, one.removed)).toEqual(full)
     expect(remove(full, ['missing'])).toEqual({ data: full, removed: [] })
     expect(remove(full, ['missing']).data).toBe(full)
+  })
+  it('returns the rest of a deleted product to a newer label that has replaced it', () => {
+    const own = { category: 1, notes: 'Top shelf', diaas: 120, url: 'https://shop.example/skyr' }
+    const deleted = { ...usual, ...own, brand: 'Own brand', origins: { diaas: 'Edited' } }
+    const { removed } = remove({ ...data, products: [deleted] }, [usual.id])
+    // The same barcode, from a link or another scan.
+    const newer = { ...usual, id: crypto.randomUUID(), starterId: null, brand: '', protein: 11, origins: {} }
+    const price = { priceCents: 99, priceConfirmedAt: '2026-05-01T10:00:00.000Z' }
+    const other = { ...b, id: crypto.randomUUID() }
+    const undo = (back: Product, starred: string[] = []) =>
+      restore({ ...data, products: [back, other], starred }, removed)
+    const whole = { ...newer, ...own, brand: 'Own brand', origins: { diaas: 'Edited' } }
+    expect(undo({ ...newer, ...price })).toEqual({
+      ...data,
+      products: [{ ...whole, ...price }, other],
+      starred: [newer.id],
+    })
+    // A missing price returns with its date. Notes written since then stay.
+    expect(undo({ ...newer, priceCents: 0, priceConfirmedAt: null, notes: 'New' }, [newer.id])).toEqual({
+      ...data,
+      products: [{ ...whole, notes: 'New' }, other],
+      starred: [newer.id],
+    })
+    // The barcode decides before the ID. Otherwise two products would share it, and nothing could be stored.
+    const sameId = { ...usual, barcode: '' }
+    const both = restore({ ...data, products: [sameId, newer], starred: [] }, removed)
+    expect(both.products).toEqual([sameId, whole])
+    expect(findReturned(both, deleted)?.id).toBe(newer.id)
+    expect(() => validate(both)).not.toThrow()
   })
   it('matches effectively equivalent codes, and never names', () => {
     expect(findMatch(data, { barcode: '00012345678905' })).toBe(usual)

@@ -1,5 +1,6 @@
 import { blank, other, unknown, type Product, type Category, type Data } from './model'
 import { canonical, validGTIN } from './gtin'
+import { update } from './merge'
 import { sourceUrl } from './storage'
 
 export function readNumber(raw: string, max: number, zero = false) {
@@ -198,10 +199,24 @@ export function remove(data: Data, ids: string[]): { data: Data; removed: Remove
   return { data: { ...data, products, starred: data.starred.filter((id) => !ids.includes(id)) }, removed }
 }
 
+/**
+ * A deleted product that is on the list again, because of Undo, a link or another scan. The barcode decides
+ * before the ID, so that filling it up never gives two products the same code.
+ */
+export const findReturned = (data: Data, deleted: Product) =>
+  findMatch(data, { barcode: deleted.barcode }) ?? findMatch(data, deleted)
+
 // Undo the latest deletion first, so every product returns to its own place.
 export function restore(data: Data, removed: Removed[]): Data {
   return removed.reduceRight((next, { product, index, starred }) => {
-    if (findMatch(next, product)) return next
+    const back = findReturned(next, product)
+    if (back) {
+      // Keep the one that came back, and return what it lacks.
+      const { id, starterId, notes } = back
+      const whole = { ...update(product, back), id, starterId, notes: notes || product.notes }
+      const found = { ...next, products: next.products.map((p) => (p === back ? whole : p)) }
+      return starred ? star(found, id, true) : found
+    }
     const products = [...next.products]
     products.splice(index, 0, product)
     return { ...next, products, starred: starred ? [...next.starred, product.id] : next.starred }

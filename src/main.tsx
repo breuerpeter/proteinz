@@ -7,6 +7,7 @@ import {
   copySize,
   fill,
   findMatch,
+  findReturned,
   hasChanges,
   lowEnergy,
   remove,
@@ -22,7 +23,7 @@ import Keypad from './Keypad'
 import { nextPackName } from './label'
 import { lookupOff } from './lookup'
 import { listing } from './math'
-import { blank, type Product, type Sort } from './model'
+import { blank, type Data, type Product, type Sort } from './model'
 import { useOffline } from './offline'
 import Offer, { inView } from './Offer'
 import ProductEditor from './ProductEditor'
@@ -189,27 +190,30 @@ function App() {
   function setStar(id: string, on: boolean) {
     void write((data) => star(data, id, on))
   }
-  function leader(products: Product[], category?: number) {
+  function leader({ products, settings }: Data, category?: number) {
     return listing(inView(products, category), settings.sort, fx)[0]?.product
   }
   /** The list shows a change and the product it selects at once. A failed write takes both back. */
-  async function writeAndSelect(change: Change, p?: Product) {
-    if (p) select(p)
+  async function writeAndSelect(change: Change, choose: (after: Data) => Product | undefined) {
+    const shown = choose(change(data!) ?? data!)
+    if (shown) select(shown)
     const before = await write(change)
-    if (!before && p) {
-      select(home)
-      setFilter(filter)
-    }
+    if (!shown) return before
+    // Another tab can have changed the list that this was written to.
+    const next = before ? choose(change(before)!) : home
+    if (next?.id !== shown.id) select(next)
+    if (!before) setFilter(filter)
     return before
   }
   async function removeProducts(ids: string[]) {
-    const { data: rest, removed: shown } = remove(data!, ids)
-    if (!shown.length) return
+    if (!products.some(({ id }) => ids.includes(id))) return
     const current = home && ids.includes(home.id) ? home : undefined
-    const next = current && (leader(rest.products, category) ?? leader(rest.products))
     go()
     setReturned([])
-    const before = await writeAndSelect((data) => remove(data, ids).data, next)
+    const before = await writeAndSelect(
+      (data) => remove(data, ids).data,
+      (after) => current && (leader(after, category) ?? leader(after)),
+    )
     if (!before) return tick((now) => now ?? ticked)
     // Another tab can have changed or deleted these since they were shown. Undo returns what this write took.
     const { removed } = remove(before, ids)
@@ -228,8 +232,11 @@ function App() {
     const { removed, reference } = undo
     setReturned(removed.map(({ product }) => product.id))
     const current = removed.find(({ product }) => product.id === reference)?.product
-    if (await writeAndSelect((data) => restore(data, removed), current)) return
-    setUndo((now) => now ?? undo)
+    const done = await writeAndSelect(
+      (data) => restore(data, removed),
+      (after) => current && findReturned(after, current),
+    )
+    if (!done) setUndo((now) => now ?? undo)
   }
 
   async function share(products: Product[]) {
@@ -264,7 +271,8 @@ function App() {
   async function saveShared({ shared }: Incoming, chosen: Proposal[]) {
     setError('')
     const keys = chosen.map(({ key }) => key)
-    if (await writeAndSelect((data) => accept(data, shared, keys), chosen[0].p)) {
+    const change: Change = (data) => accept(data, shared, keys)
+    if (await writeAndSelect(change, () => chosen[0].p)) {
       persist()
       return closeOffer()
     }
@@ -430,7 +438,6 @@ function App() {
         />
       )
     const { draft } = task
-    const { base } = draft
     if (task.view === 'price')
       return (
         <Keypad
@@ -447,6 +454,7 @@ function App() {
           done={() => void finishPrice(task)}
         />
       )
+    const stored = products.find(({ id }) => id === draft.p.id)
     return (
       <ProductEditor
         key={draft.p.id}
@@ -463,7 +471,7 @@ function App() {
         save={() => void submit(draft)}
         star={setStar}
         // A link carries the stored label. Settle any difference first, so that it is the one shown here.
-        share={base && !hasChanges(draft) && !conflict(task) ? () => void share([base]) : undefined}
+        share={stored && !hasChanges(draft) && !conflict(task) ? () => void share([stored]) : undefined}
         copy={() => go({ view: 'product', draft: copySize(draft) })}
         select={() => {
           close()
@@ -526,7 +534,7 @@ function App() {
         filter={(next) => {
           setFilter(next)
           if (next !== undefined && home?.category !== next) {
-            const first = leader(products, next)
+            const first = leader(data, next)
             if (first) {
               setSelected(first.id)
               rememberSelection(first.id)
@@ -540,7 +548,13 @@ function App() {
       />
       {/* An offer covers this message, so it waits with its time to undo. */}
       {undo && (task || !incoming) && (
-        <UndoMessage text={undo.text} undo={() => void runUndo()} done={() => setUndo(undefined)} />
+        <UndoMessage
+          text={undo.text}
+          // Storage still holds what the list no longer shows. That deletion joins this message.
+          growing={saved.products.length > products.length}
+          undo={() => void runUndo()}
+          done={() => setUndo(undefined)}
+        />
       )}
       {copied && <UndoMessage text="Link copied" done={() => setCopied(false)} />}
       {(task || incoming) && (

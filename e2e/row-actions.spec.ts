@@ -7,6 +7,7 @@ import {
   cremige,
   drag,
   failNextWrite,
+  holdNextWrite,
   ja,
   limit,
   openProduct,
@@ -14,6 +15,7 @@ import {
   row,
   rows,
   select,
+  setPrice,
 } from './labels'
 import { button, dialog, expectFirstRun, positions, prompts, wheel, settled, stored } from './navigation'
 
@@ -104,6 +106,23 @@ test('deleting the selected product selects the leader, and Undo selects it agai
   await expect(activeRow(page).locator('.name')).toHaveText(arla)
 })
 
+test('a deletion selects the leader of the stored list, even if another tab has just changed it', async ({
+  page,
+  context,
+}) => {
+  await comparison(page)
+  const other = await context.newPage()
+  await other.goto('/')
+  await row(other, cremige).click()
+  await setPrice(other, '1')
+  await expect(names(page)).toHaveText(order)
+  await drag(row(page, arla), -200)
+  await expect(names(page)).toHaveText([cremige, quark, ja])
+  await expect(activeRow(page).locator('.name')).toHaveText(cremige)
+  await button(page, 'Undo').click()
+  await expect(activeRow(page).locator('.name')).toHaveText(arla)
+})
+
 test('deleting the last product returns to the first screen, where Undo still works', async ({ page }) => {
   await collection(page, ['p02'], { starred: ['p02'] })
   await drag(activeRow(page), -200)
@@ -128,6 +147,22 @@ test('Undo stays for 7 seconds, and for as long as it has focus', async ({ page 
   await page.clock.runFor(7100)
   await expect(undo).toHaveCount(0)
   await expect(row(page, arla)).toHaveCount(0)
+})
+
+test('deletions share one Undo, however long it takes to store one', async ({ page }) => {
+  await page.clock.install()
+  await comparison(page)
+  await drag(row(page, ja), -200)
+  await expect(page.locator('.toast')).toContainText(ja + ' deleted')
+  const finish = await holdNextWrite(page)
+  await drag(row(page, cremige), -200)
+  await expect(names(page)).toHaveText([quark, arla])
+  await page.clock.runFor(8000)
+  await finish()
+  await expect(page.locator('.toast')).toContainText('2 products deleted')
+  await button(page, 'Undo').click()
+  await expect(names(page)).toHaveText(order)
+  await expect(starred(page).locator('.name')).toHaveText([ja])
 })
 
 test('a failed star or deletion says so and puts the row back as it was', async ({ page }) => {
