@@ -155,8 +155,8 @@ function App() {
   if (!data || !saved) return <main role="status">Opening your products…</main>
   const { products, settings } = data
   const home = products.find((p) => p.id === selected) ?? products.at(-1)
-  // A category can lose its last product while it is the one in view.
-  const category = products.some((p) => p.category === filter) ? filter : undefined
+  // Another tab can delete the selected product or move it out of the category in view. Then show all.
+  const category = home?.category === filter ? filter : undefined
 
   function select(p?: Product) {
     setSelected(p?.id ?? null)

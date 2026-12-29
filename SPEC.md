@@ -60,7 +60,7 @@ Tap any other row to change the reference in place. Tap the dock or the highligh
 
 Act when the finger lifts. A shorter drag, a canceled gesture or a mostly vertical one changes nothing and never selects a row. Preserve vertical scrolling and keep horizontal drags on the wheel independent. The row follows the finger and shows the outcome before release.
 
-Act on the swiped row’s ID, even when another product is selected. Keep that reference, sort and category. Deleting the selected product selects the leader of the current view. **Undo** stays for 7 seconds, and for as long as it has focus. It restores the product as it was stored, even if another tab had just changed it, with its star, its place in storage and the previous selection. Offer it again after a failed write. Deletions made while the message is open share one Undo. If a link or another scan has brought the product back meanwhile, keep that one with its label and price. Return its category, DIAAS, leucine, star and notes, and any other fact it lacks. Never show a browser confirmation for a deletion.
+Act on the swiped row’s ID, even when another product is selected. Keep that reference, sort and category. Deleting the selected product selects the leader of the current view. **Undo** stays for 7 seconds, and for as long as it has focus. It restores the product as it was stored, even if another tab had just changed it, with its star, its place in storage and the previous selection. Offer it again after a failed write. Deletions made while the message is open share one Undo. If a link or another scan has brought the product back meanwhile, keep that one with its label and price. Return its category, DIAAS, leucine, star and notes, and a brand, barcode or price that it lacks. Never show a browser confirmation for a deletion.
 
 ### Selecting several products
 
@@ -91,10 +91,11 @@ Keep every complete label the shopper adds, with or without a price, until they 
 
 - **Scan** in the dock is the sole entry point for new packs once the list has a product. **Done** or **Skip price** on the keypad adds the pack.
 - A star, a deletion, the target, the sort and settings save immediately. If another tab changed the collection first, apply the same change to the newer version.
+- Whenever the app comes back to the front, show what another tab or the browser has saved meanwhile. Keep typed input. Select the same way [as at launch](#launch-and-product-selection), and show all products if that one is not in the category in view.
 - Saving [shared products](#import-shared-products) adds or replaces all the ticked ones, or none.
 - **Done** on the keypad stores the price of a product in the list at once. Label edits need **Save**. Label edits that are still open continue on top of the new price.
 - Closing a sheet keeps the stored record. If something was typed, offer **Undo** to bring it back and never show a browser confirmation. **Back** and **Escape** on the keypad return to the previous view without changing the price.
-- If another tab changed the product, show both choices when saving and never overwrite silently. Report errors without discarding input, and scroll a long sheet to the message.
+- If another tab changed the product, show both choices before saving and never overwrite silently. Report errors without discarding input, and scroll a long sheet to the message.
 - Preserve the original timestamp and currency for unrelated edits. Set a new confirmation time only when a price or its currency changes. A product without a price has no confirmation time.
 
 ### Rankings and comparison
@@ -161,7 +162,7 @@ Opening a link shows **Shared products** in the one sheet, online or offline. Sa
 - Keep the sender’s price, currency and price date. Never date a shared price today.
 - Replacing a match keeps its identity, category, DIAAS, leucine, notes, star and typed source link, and any price, brand or barcode missing from the link. A different price brings its own date and shop, even when blank. For an unchanged price keep the later date with its shop, or the known shop if only one is known. An unchanged label keeps its own source. A changed one brings its Open Food Facts credit, listed as **Source**.
 - Match a new product’s custom category by name. Otherwise create it together with the product. Take DIAAS and leucine from the recipient’s category.
-- Tick new products once, when the sheet opens. After that, a tick counts only for the comparison it was made for. If another tab has changed that comparison, save nothing, show the new one unticked and say so.
+- Tick new products once, when the sheet opens. After that, a tick counts only for the comparison it was made for. If another tab has changed that comparison, show the new one unticked. If that comes to light only while saving, save nothing and say so.
 - After saving, select the first of the saved products. A failed write changes neither the selection nor the category in view.
 - Dismissing the sheet saves nothing and removes the products from the address, so a reload stays quiet. An app update, a failed write or a conflict keeps the offer. Another link, tapped or pasted, takes its place, even while it waits.
 - Never cover a label with changes. The offer waits, and the open sheet shows **Save or close this first. Then the shared products open.** **Select several** there starts after the offer. Compare with the label as it was saved. Any other sheet closes at once instead, even with a scanned pack that has no typed price yet, and a barcode lookup running there stops. A lookup for the waiting label goes on. Selecting ends. **Undo** for a label or deletion waits until the offer closes. Every offer ignores taps for its first half second, so a double tap on a label or an earlier offer cannot save or dismiss products unseen.

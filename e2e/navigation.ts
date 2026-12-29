@@ -97,6 +97,10 @@ export async function exportBackup(page: Page): Promise<Backup> {
 
 export const expectReady = (page: Page) => expect(page.locator('main[data-offline="ready"]')).toBeAttached()
 
+/** What a phone does when the app returns from the background. */
+export const comeBack = (page: Page) =>
+  page.evaluate(() => void document.dispatchEvent(new Event('visibilitychange')))
+
 /** Any browser prompt. A deletion or a closed sheet must never show one. */
 export function prompts(page: Page) {
   const messages: string[] = []

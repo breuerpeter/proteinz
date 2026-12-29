@@ -15,6 +15,7 @@ import {
 } from './labels'
 import {
   button,
+  comeBack,
   dialog,
   expectFirstRun,
   expectReady as expectMarker,
@@ -316,7 +317,7 @@ test('opening another copy leaves the first tab and its open product on the curr
     expect(await waitingState(page)).toBe('installed')
     await page.close()
     await second.bringToFront()
-    await second.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    await comeBack(second)
     await expect(second).toHaveTitle('proteinz v2')
     await expectReady(second)
   })
@@ -368,7 +369,6 @@ test('a failed update changes nothing, and a valid one waits for open sheets, ti
           check()
         })
       })
-    const comeBack = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
     await submitCode(page, code)
     await typePrice(page, '99')
     deploy('broken')
@@ -376,28 +376,28 @@ test('a failed update changes nothing, and a valid one waits for open sheets, ti
     await expect(page.locator('.till')).toHaveText('€0.99')
     deploy('valid')
     expect(await update()).toBe('installed')
-    await comeBack()
+    await comeBack(page)
     await expect(page.locator('.till')).toHaveText('€0.99')
     await button(page, 'Close').click()
     // The discarded amount can still come back, so the switch keeps waiting.
     await expect(button(page, 'Undo')).toBeVisible()
-    await comeBack()
+    await comeBack(page)
     await expect(rows(page)).toHaveCount(2)
     await expect(shelf(page)).toHaveText('€1.29 · 500 g')
     await openScan(page)
     await field(page, 'Name or barcode').fill('Pack')
-    await comeBack()
+    await comeBack(page)
     await expect(field(page, 'Name or barcode')).toHaveValue('Pack')
     await expect(page).toHaveTitle('proteinz')
     await button(page, 'Close').click()
     await expect(button(page, 'Undo')).toHaveCount(0, { timeout: 10000 })
     await hold(row(page, 'Pack 1'))
-    await comeBack()
+    await comeBack(page)
     // Time for a switch that must not start.
     await page.waitForTimeout(300)
     expect(await waitingState(page)).toBe('installed')
     await button(page, 'Stop selecting').click()
-    await comeBack()
+    await comeBack(page)
     await expect(page).toHaveTitle('proteinz v2')
     await expectReady(page)
     await expect(row(page, 'Pack 1')).toHaveAttribute('data-starred')

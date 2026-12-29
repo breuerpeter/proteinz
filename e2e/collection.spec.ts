@@ -7,21 +7,33 @@ import {
   chooseBackup,
   collection,
   comparison,
+  dock,
   drag,
   fillLabel,
   finishPrice,
   ja,
   openProduct,
   priceTile,
+  quark,
   restore,
   row,
   rows,
   save,
+  select,
   setPrice,
   submitCode,
   typePrice,
 } from './labels'
-import { button, dialog, expectFirstRun, expectReady, exportBackup, field, wheel } from './navigation'
+import {
+  button,
+  comeBack,
+  dialog,
+  expectFirstRun,
+  expectReady,
+  exportBackup,
+  field,
+  wheel,
+} from './navigation'
 
 test('an offline shop survives a backup, a rejected file, a reset and a restore', async ({
   context,
@@ -149,6 +161,76 @@ test('additions in another tab arrive without a question, even during an edit', 
   await other.reload()
   await expect(rows(other).locator('.name')).toHaveText(['My Skyr', ja, 'Pack 1'])
 })
+
+test('a copy that stayed open catches up on coming back, even after a failed read', async ({ page }) => {
+  const problems: string[] = []
+  page.on('pageerror', ({ message }) => problems.push(message))
+  const other = await twoTabs(page)
+  await select(row(page, ja))
+  await addPack(other, '20', '119')
+  await page.evaluate(() => {
+    const { get } = IDBObjectStore.prototype
+    IDBObjectStore.prototype.get = function () {
+      Object.assign(window, { failed: true })
+      IDBObjectStore.prototype.get = get
+      throw new DOMException('Connection lost', 'UnknownError')
+    }
+  })
+  await comeBack(page)
+  await page.waitForFunction(() => 'failed' in window)
+  await expect(rows(page)).toHaveCount(2)
+  await expect(notice(page)).toHaveCount(0)
+  // A window beside the other one never leaves the screen. It only gets the focus.
+  await page.evaluate(() => void window.dispatchEvent(new Event('focus')))
+  await expect(rows(page).locator('.name')).toHaveText([arla, ja, 'Pack 1'])
+  await expect(activeRow(page).locator('.name')).toHaveText(ja)
+  expect(problems).toEqual([])
+})
+
+test('coming back keeps typed input, and asks at once if its product changed', async ({ page }) => {
+  const other = await twoTabs(page)
+  await openProduct(page)
+  await field(page, 'Name').fill('My Skyr')
+  await addPack(other, '20', '119')
+  await comeBack(page)
+  await expect(rows(page)).toHaveCount(3)
+  await expect(notice(page)).toHaveCount(0)
+  await expect(field(page, 'Name')).toHaveValue('My Skyr')
+  await select(row(other, arla))
+  await openProduct(other)
+  await field(other, 'Protein (g)').fill('10.9')
+  await save(other)
+  await comeBack(page)
+  await expect(notice(page)).toContainText('This product changed in another tab.')
+  await expect(field(page, 'Name')).toHaveValue('My Skyr')
+  await expect(button(page, 'Save')).toBeDisabled()
+})
+
+for (const [change, docked] of [
+  ['deletes', quark],
+  ['moves', arla],
+] as const) {
+  test(`the dock shows a product in view after another tab ${change} the selected one`, async ({ page }) => {
+    await collection(page, ['p01', 'p02', 'p04'], { prices: { p02: 110 } })
+    await select(row(page, arla))
+    await field(page, 'Category').selectOption({ label: 'Skyr' })
+    await expect(rows(page).locator('.name')).toHaveText([arla, ja])
+    const other = await page.context().newPage()
+    await other.goto('/')
+    await openProduct(other)
+    if (change === 'deletes') {
+      await button(other, 'Delete').click()
+      await expect(button(other, 'Undo')).toBeVisible()
+    } else {
+      await dialog(other).getByLabel('Category', { exact: true }).selectOption({ label: 'Low-fat quark' })
+      await save(other)
+    }
+    await comeBack(page)
+    await expect(activeRow(page).locator('.name')).toHaveText(docked)
+    await expect(dock(page)).toContainText(docked)
+    await expect(rows(page)).toHaveCount(change === 'deletes' ? 2 : 3)
+  })
+}
 
 for (const [choice, protein, name] of [
   ['Use the newer version', 10.9, arla],

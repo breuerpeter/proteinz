@@ -22,10 +22,20 @@ import {
   row,
   rows,
   save,
+  select,
   setPrice,
   submitCode,
 } from './labels'
-import { button, dialog, expectFirstRun, expectUncovered, field, settled, stored } from './navigation'
+import {
+  button,
+  comeBack,
+  dialog,
+  expectFirstRun,
+  expectUncovered,
+  field,
+  settled,
+  stored,
+} from './navigation'
 import { another, change, linkTo, newId, offer, receive, skyr, take, waiting } from './shared-link'
 
 const names = (page: Page) => rows(page).locator('.name')
@@ -237,6 +247,28 @@ test('a product that changed in another tab is shared only as the shopper sees i
   const [{ text }] = await shared()
   await page.goto('about:blank')
   await page.goto(text!.split('\n')[1])
+  await expect(offer(page)).toContainText(ja + 'No changes')
+})
+
+test('Share never sends a price that changed while the app was in the background', async ({
+  page,
+  context,
+}) => {
+  const shared = await mockShareMenu(page)
+  await take(page, change({ 3: '' }))
+  await openProduct(page)
+  const other = await context.newPage()
+  await other.goto('/')
+  await setPrice(other, '89')
+  await comeBack(page)
+  await expect(dialog(page).getByRole('alert')).toContainText('This product changed in another tab.')
+  await expect(button(page, 'Share')).toBeDisabled()
+  await button(page, 'Use the newer version').click()
+  await button(page, 'Share').click()
+  await expect(dialog(page)).toHaveCount(0)
+  const [{ text }] = await shared()
+  await take(page, another('Bar'))
+  await receive(page, text!.split('\n')[1])
   await expect(offer(page)).toContainText(ja + 'No changes')
 })
 
@@ -558,6 +590,30 @@ test('a product that another tab changed is shown again before a link replaces i
   await button(offer(page), 'Save product').click()
   await expect(dialog(page)).toHaveCount(0)
   expect((await stored(page)).products).toMatchObject([{ priceCents: 119 }])
+})
+
+test('products saved in the browser show in an app that stayed open', async ({ page, context }) => {
+  await collection(page, ['p04', 'p02'], { prices: { p02: 110 } })
+  await select(row(page, quark))
+  await take(await context.newPage(), skyr)
+  await expect(names(page)).toHaveText([quark, arla])
+  await comeBack(page)
+  await expect(names(page)).toHaveText([quark, arla, ja])
+  await expect(activeRow(page).locator('.name')).toHaveText(quark)
+  await expect(row(page, ja)).toContainText('€1.29')
+})
+
+test('an offer left open compares with the newest list on coming back', async ({ page, context }) => {
+  await take(page, change({ 3: '' }))
+  await receive(page, linkTo(change({ 3: '', 16: 119 }), another('Bar')))
+  await box(page, ja).check()
+  const other = await context.newPage()
+  await other.goto('/')
+  await setPrice(other, '89')
+  await comeBack(page)
+  await expect(offer(page).getByRole('row', { name: /^Price €/ })).toHaveText('Price€0.89€1.19')
+  await expect(box(page, ja)).not.toBeChecked()
+  await expect(box(page, 'Bar')).toBeChecked()
 })
 
 test('a tick never passes to another product that got the barcode meanwhile', async ({ page, context }) => {

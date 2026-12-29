@@ -101,6 +101,23 @@ export function useCollection() {
     void open()
   }, [])
 
+  useEffect(() => {
+    /** Another tab, or the browser beside the installed app, can have changed the list out of sight. */
+    async function refresh() {
+      if (document.hidden || inMemory.current || !state.current.stored) return
+      const stored = await load().catch(() => undefined)
+      // A change that is still being written meets the newest list by itself.
+      if (stored && !state.current.queue.length && stored.revision > state.current.stored.revision)
+        update({ stored })
+    }
+    document.addEventListener('visibilitychange', refresh)
+    window.addEventListener('focus', refresh)
+    return () => {
+      document.removeEventListener('visibilitychange', refresh)
+      window.removeEventListener('focus', refresh)
+    }
+  }, [])
+
   const data = useMemo(
     () => view.stored && view.queue.reduce((next, { change }) => change(next) ?? next, view.stored.data),
     [view],
