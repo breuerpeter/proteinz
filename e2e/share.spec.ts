@@ -10,6 +10,7 @@ import {
   drag,
   failNextWrite,
   hold,
+  holdNextWrite,
   ja,
   openLabel,
   openMore,
@@ -220,8 +221,12 @@ test('a product that changed in another tab is shared only as the shopper sees i
   const other = await context.newPage()
   await other.goto('/')
   await setPrice(other, '89')
-  // The star is the first change here that meets the newer list.
+  // The star is the first change here that meets the newer list, and storing it takes a while.
+  const finish = await holdNextWrite(page)
   await button(page, 'Star').click()
+  await expect(row(page, ja)).toContainText('€0.89')
+  await expect(button(page, 'Share')).toBeDisabled()
+  await finish()
   await expect(dialog(page).getByRole('alert')).toContainText('This product changed in another tab.')
   await expect(priceTile(page)).toContainText('€1.29')
   await expect(button(page, 'Share')).toBeDisabled()

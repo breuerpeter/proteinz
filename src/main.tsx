@@ -454,7 +454,10 @@ function App() {
           done={() => void finishPrice(task)}
         />
       )
+    // A link carries the stored product, so that must be the one shown here. Only its price date can be newer.
+    const { base } = draft
     const stored = products.find(({ id }) => id === draft.p.id)
+    const shown = stored && base && sameRecord(stored, base) && !hasChanges(draft)
     return (
       <ProductEditor
         key={draft.p.id}
@@ -470,8 +473,7 @@ function App() {
         price={() => go({ view: 'price', draft: { ...draft }, back: task })}
         save={() => void submit(draft)}
         star={setStar}
-        // A link carries the stored label. Settle any difference first, so that it is the one shown here.
-        share={stored && !hasChanges(draft) && !conflict(task) ? () => void share([stored]) : undefined}
+        share={shown ? () => void share([stored]) : undefined}
         copy={() => go({ view: 'product', draft: copySize(draft) })}
         select={() => {
           close()
@@ -550,8 +552,8 @@ function App() {
       {undo && (task || !incoming) && (
         <UndoMessage
           text={undo.text}
-          // Storage still holds what the list no longer shows. That deletion joins this message.
-          growing={saved.products.length > products.length}
+          // Storage still holds a product that the list no longer shows. That deletion joins this message.
+          growing={saved.products.some(({ id }) => !products.some((p) => p.id === id))}
           undo={() => void runUndo()}
           done={() => setUndo(undefined)}
         />
