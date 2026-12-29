@@ -5,10 +5,13 @@ import { tripKey, withTrip } from './upgrade'
 
 /** One change to the newest data. Returning nothing refuses it, for example for an outdated edit. */
 export type Change = (data: Data) => Data | undefined
-/** Resolves to the data that the change was applied to, or to nothing if it was refused or not stored. */
-export type Write = (change: Change) => Promise<Data | undefined>
+/**
+ * Resolves to the data that the change was applied to, or to nothing if it was refused or not stored.
+ * `erase` also deletes the copy from before an upgrade, or changes nothing.
+ */
+export type Write = (change: Change, erase?: boolean) => Promise<Data | undefined>
 type Stored = { data: Data; revision: number }
-type Entry = { change: Change; done: (before?: Data) => void }
+type Entry = { change: Change; erase?: boolean; done: (before?: Data) => void }
 
 /**
  * The screen shows a change at once. Storage follows one transaction at a time, and each change is
@@ -41,7 +44,12 @@ export function useCollection() {
       try {
         let updated = revision + 1
         if (inMemory.current) validate(next)
-        else if (next !== data) updated = await commit(next, revision)
+        else if (next !== data)
+          updated = await commit(
+            next,
+            revision,
+            batch.some(({ erase }) => erase),
+          )
         else updated = revision
         // Publish the new revision and drop the finished changes together. Either alone would flicker.
         update({ stored: { data: next, revision: updated }, queue: state.current.queue.slice(batch.length) })
@@ -76,9 +84,9 @@ export function useCollection() {
     writing.current = false
   }
 
-  const write: Write = (change) =>
+  const write: Write = (change, erase) =>
     new Promise((done) => {
-      update({ queue: [...state.current.queue, { change, done }] })
+      update({ queue: [...state.current.queue, { change, erase, done }] })
       void flush()
     })
 

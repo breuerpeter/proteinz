@@ -5,11 +5,17 @@ import { createServer } from 'node:http'
 // A separate localhost origin serves the production output, with controllable release failures.
 // Routing SW installation through Playwright request mocks is not reliable across browsers.
 type Release = 'initial' | 'damaged' | 'broken' | 'valid'
-/** `head` goes into the page of the valid release, for a test that needs it to behave differently. */
+/** For a test that needs a release to behave differently. */
+type Extra = {
+  /** Goes into the page of the valid release. */
+  head?: string
+  /** Goes into the worker of the first release. */
+  firstWorker?: string
+}
 export async function withReleases(
   baseURL: string,
   run: (url: string, deploy: (release: Release) => void) => Promise<void>,
-  head = '',
+  { head = '', firstWorker = '' }: Extra = {},
 ) {
   let release: Release = 'initial'
   const read = async (path: string) => (await fetch(baseURL + path)).text()
@@ -47,7 +53,7 @@ export async function withReleases(
     if (path === '/sw.js') {
       const source = await upstream.text()
       if (release === 'broken') res.end(source.replace('maskable.png', 'missing-upgrade.png'))
-      else res.end(release === 'valid' ? updatedWorker : source)
+      else res.end(release === 'valid' ? updatedWorker : firstWorker + source)
     } else if (release === 'valid' && (path === '/' || path === '/index.html')) {
       res.end(updated)
     } else if (path === '/maskable.png' && release === 'damaged') {

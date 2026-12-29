@@ -18,6 +18,8 @@ type Props = {
   online: boolean
   /** The app shell is stored and works offline. */
   ready: boolean
+  /** Lasts as long as the list, so it scrolls with the rows and never covers one. */
+  warning: ReactNode
   notices: ReactNode
   setTarget: (update: (grams: number) => number) => void
   open: (p: Product) => void
@@ -105,7 +107,7 @@ function SelectionBar({ picked, tick, remove, share }: SelectionProps) {
 }
 
 export default function Offer(props: Props) {
-  const { data, selected, category, online, notices, ticked } = props
+  const { data, selected, category, online, warning, notices, ticked } = props
   const fx = useExchange()
   const [preview, setPreview] = useState<number>()
   const target = preview ?? data.settings.targetGrams
@@ -153,6 +155,7 @@ export default function Offer(props: Props) {
             selected={selected}
             category={category}
             returned={props.returned}
+            warning={warning}
             open={props.open}
             star={props.star}
             remove={props.remove}
@@ -180,7 +183,10 @@ export default function Offer(props: Props) {
           )}
         </div>
       )}
-      <div className="notices">{notices}</div>
+      <div className="notices">
+        {!selected && warning}
+        {notices}
+      </div>
     </main>
   )
 }

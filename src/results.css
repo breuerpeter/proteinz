@@ -54,6 +54,9 @@
   scrollbar-width: none;
   --at: min(60%, calc(100% - 140px));
 }
+.rank-list > .notice {
+  margin: 0 0 12px;
+}
 .results > .rank-list:first-child {
   padding-top: 20px;
 }

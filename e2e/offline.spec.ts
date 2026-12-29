@@ -288,8 +288,7 @@ test('each copy updates by itself, and one with an unsaved price keeps working u
     // Nothing needs the old files any more once a single updated copy is open.
     expect(await keptScripts(page)).toEqual(expect.arrayContaining(before))
     await second.close()
-    await page.reload()
-    await expectReady(page)
+    await comeBack(page)
     await expect
       .poll(() => keptScripts(page))
       .toEqual(before.map((script) => script.replace('/static/', '/static/v2-')).sort())
@@ -331,28 +330,52 @@ test('Settings names the version and says whether an update is waiting', async (
   })
 })
 
-test('a copy opened in the background keeps a waiting update complete', async ({ page, baseURL }) => {
-  await withReleases(baseURL!, async (url, deploy) => {
-    await page.goto(url)
-    await expectReady(page)
-    await openScan(page)
-    deploy('valid')
-    await page.evaluate(async () => void (await (await navigator.serviceWorker.ready).update()))
-    await expect.poll(() => waitingState(page)).toBe('installed')
-    const kept = await keptScripts(page)
-    // Nobody sees a hidden page, so its launch leaves the update waiting.
-    await page.addInitScript(() => Object.defineProperty(document, 'hidden', { value: true, writable: true }))
-    await page.reload()
-    await expectReady(page)
-    // Time for a deletion that must not start.
-    await page.waitForTimeout(300)
-    expect(await waitingState(page)).toBe('installed')
-    expect(await keptScripts(page)).toEqual(kept)
-  })
+test('the version that an update replaces never deletes files of the new one', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  // Lists the stored files so slowly that an update can take over meanwhile.
+  const firstWorker = `const { keys } = Cache.prototype
+    Cache.prototype.keys = async function (...args) {
+      const stored = await keys.apply(this, args)
+      await new Promise((done) => setTimeout(done, 1000))
+      return stored
+    };`
+  await withReleases(
+    baseURL!,
+    async (url, deploy) => {
+      await page.goto(url)
+      await expectReady(page)
+      await openScan(page)
+      deploy('valid')
+      await page.evaluate(async () => void (await (await navigator.serviceWorker.ready).update()))
+      await expect.poll(() => waitingState(page)).toBe('installed')
+      const kept = await keptScripts(page)
+      // Offline nothing can repair a loss. Nobody sees a hidden page, so its launch leaves the update waiting.
+      await context.setOffline(true)
+      await page.addInitScript(() =>
+        Object.defineProperty(document, 'hidden', { value: true, writable: true }),
+      )
+      await page.reload()
+      await expectReady(page)
+      expect(await waitingState(page)).toBe('installed')
+      await page.evaluate(async () => {
+        const { waiting } = await navigator.serviceWorker.ready
+        waiting!.postMessage('APPLY_UPDATE')
+      })
+      // Time for a deletion that must not start.
+      await page.waitForTimeout(1500)
+      expect(await waitingState(page)).not.toBe('installed')
+      expect(await keptScripts(page)).toEqual(kept)
+    },
+    { firstWorker },
+  )
 })
 
 test('an update keeps the category, the scroll position and the selected product', async ({
   page,
+  context,
   baseURL,
 }) => {
   await withReleases(baseURL!, async (url, deploy) => {
@@ -369,6 +392,16 @@ test('an update keeps the category, the scroll position and the selected product
     await settled(page)
     const before = await positions(page)
     expect(before[0]).toBe(300)
+    const selected = await activeRow(page).getAttribute('data-id')
+    // Another copy remembers its own selection, from another category.
+    const second = await context.newPage()
+    await second.goto(url)
+    await field(second, 'Category').selectOption('1')
+    await expect(rows(second)).toHaveCount(2)
+    await rows(second).last().click()
+    await expect(rows(second).last()).toHaveAttribute('data-selected')
+    expect(await activeRow(second).getAttribute('data-id')).not.toBe(selected)
+    await second.close()
     await page.locator('body').evaluate(() => (document.activeElement as HTMLElement).blur())
     deploy('valid')
     await comeBack(page)
@@ -376,6 +409,7 @@ test('an update keeps the category, the scroll position and the selected product
     await expect(rows(page)).toHaveCount(14)
     await settled(page)
     expect(await positions(page)).toEqual(before)
+    expect(await activeRow(page).getAttribute('data-id')).toBe(selected)
     await page.reload()
     await expect(rows(page)).toHaveCount(16)
   })

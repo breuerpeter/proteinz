@@ -1,13 +1,13 @@
 const key = 'proteinz.place'
-/** What an update must not reset. The selected product is remembered anyway. */
-type Place = { filter?: number; scroll?: number }
+/** What an update must not reset. The selection is here too, because another copy can remember its own. */
+type Place = { selected?: string; filter?: number; scroll?: number }
 
 const list = () => document.querySelector('.rank-list')
 
-/** Reload into another version and continue at the same place in the list. */
-export function reloadInPlace(filter?: number) {
+/** Reload into another version and continue at the same place in the list, or at the one given without a list. */
+export function reloadInPlace(place: Place) {
   try {
-    sessionStorage.setItem(key, JSON.stringify({ filter, scroll: list()?.scrollTop }))
+    sessionStorage.setItem(key, JSON.stringify({ ...place, scroll: list()?.scrollTop ?? place.scroll }))
   } catch {
     // Without it the list starts at the top, as on any launch.
   }
@@ -17,10 +17,11 @@ export function reloadInPlace(filter?: number) {
 /** Counts once, so an ordinary reload starts with the whole list. */
 export function takePlace(): Place {
   try {
-    const { filter, scroll } = JSON.parse(sessionStorage.getItem(key) ?? '{}')
+    const { selected, filter, scroll } = JSON.parse(sessionStorage.getItem(key) ?? '{}')
     sessionStorage.removeItem(key)
     // Another version wrote this, so take only what fits.
     return {
+      selected: typeof selected === 'string' ? selected : undefined,
       filter: Number.isSafeInteger(filter) ? filter : undefined,
       scroll: Number.isFinite(scroll) ? scroll : undefined,
     }

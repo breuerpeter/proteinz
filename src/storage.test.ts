@@ -7,7 +7,6 @@ import { fresh, unknown, type Data } from './model'
 import {
   commit,
   ConflictError,
-  dropUpgradeCopy,
   exportFile,
   load,
   parseBackup,
@@ -206,7 +205,23 @@ describe('collections stored by published releases', () => {
     expect(await get('collection', store)).toEqual({ schemaVersion: 3, revision: 3, data })
     await commit({ ...data, starred: [] }, 3)
     expect(await get('before-upgrade', store)).toEqual(before)
-    await dropUpgradeCopy()
+  })
+
+  it('erases that copy together with the products, or neither', async () => {
+    await set('collection', released(2), store)
+    await commit((await load()).data, 2)
+    const kept = [await get('collection', store), await get('before-upgrade', store)]
+    const refuse = vi.spyOn(IDBObjectStore.prototype, 'delete').mockImplementation(() => {
+      throw new DOMException('Refused', 'UnknownError')
+    })
+    await expect(commit(fresh(), 3, true)).rejects.toThrow('Refused')
+    refuse.mockRestore()
+    expect([await get('collection', store), await get('before-upgrade', store)]).toEqual(kept)
+    await commit(fresh(), 3, true)
+    expect(await keys(store)).toEqual(['collection'])
+    // A reset as the first change after an update leaves no copy either.
+    await set('collection', released(2), store)
+    await commit(fresh(), 2, true)
     expect(await keys(store)).toEqual(['collection'])
   })
 
@@ -248,6 +263,16 @@ describe('collections stored by published releases', () => {
     const readable = { ...released(3) }
     await set('collection', readable, store)
     expect(await parseBackup(new File([await storedCopy()], 'copy.json'))).toEqual(readable.data)
+  })
+
+  it.each([
+    { ...released(3), pending: true },
+    { schemaVersion: 4, revision: 9, data: ['products', 'elsewhere'] },
+    { schemaVersion: 4, revision: 9, products: [] },
+    'text',
+  ])('copies a row that no backup has room for whole', async (row) => {
+    await set('collection', row, store)
+    expect(JSON.parse(await storedCopy())).toMatchObject({ format: 'protein-compare-collection', row })
   })
 })
 

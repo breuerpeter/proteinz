@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from 'react'
+import { useLayoutEffect, useRef, type ReactNode } from 'react'
 import { ChevronDown } from 'lucide-react'
 import ActionRow from './ActionRow'
 import { useExchange } from './exchange'
@@ -18,6 +18,8 @@ type Props = {
   category?: number
   /** Products an Undo just brought back. They return from where the swipe took them. */
   returned: string[]
+  /** Stands above the first row and scrolls with it. */
+  warning: ReactNode
   open: (p: Product) => void
   star: (id: string, on: boolean) => void
   remove: (ids: string[]) => void
@@ -173,6 +175,7 @@ export default function Results(props: Props) {
         role="group"
         aria-label={'Compared with ' + selected.name + ' for ' + target + ' g protein'}
       >
+        {props.warning}
         {rows.map(({ product: p, leads }, i) => {
           const m = metrics(p, target, defaults, fx)
           const value = energy ? m.calories : m.cost

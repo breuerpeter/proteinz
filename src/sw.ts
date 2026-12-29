@@ -40,7 +40,8 @@ async function dropOldFiles(script: string) {
   if (windows.length > 1 || !shell.getCacheKeyForURL(script)) return
   const cache = await caches.open(shell.strategy.cacheName)
   const stored = await cache.keys()
-  // An update that is arriving or waiting has put its files in the same cache.
+  // An update that is arriving or waiting has put its files in the same cache. It cannot take over unseen:
+  // the browser activates it only after this event has ended.
   if (self.registration.installing || self.registration.waiting) return
   const current = new Set(shell.getURLsToCacheKeys().values())
   await Promise.all(stored.filter(({ url }) => !current.has(url)).map((request) => cache.delete(request)))

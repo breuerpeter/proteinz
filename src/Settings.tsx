@@ -8,7 +8,7 @@ import { day } from './label'
 import { fresh, type Data } from './model'
 import type { Update } from './offline'
 import { Credit, isInstalled, Sheet } from './ui'
-import { dropUpgradeCopy, exportFile, parseBackup } from './storage'
+import { exportFile, parseBackup } from './storage'
 
 /** The commit that this build was made from. */
 declare const __VERSION__: { date: string; commit: string } | null
@@ -85,12 +85,9 @@ export default function Settings({
           ? 'Replace this collection with the backup?'
           : 'Delete all products, stars and settings from this device?') + ' This cannot be undone.',
       ) &&
-      (await write(() => next))
-    ) {
-      // A temporary session clears only itself. Storage may still need that copy.
-      if (backup !== next && !temporary) void dropUpgradeCopy().catch(() => {})
+      (await write(() => next, backup !== next))
+    )
       reset()
-    }
   }
   return (
     <Sheet title="Settings" close={close}>

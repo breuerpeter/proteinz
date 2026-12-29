@@ -87,9 +87,9 @@ const sameRecord = (a: Product, b: Product) =>
 function App() {
   const collection = useCollection()
   const { data, saved, busy, temporary, unreadable, error, setError, write } = collection
-  const [selected, setSelected] = useState(lastSelection)
   // Where an update interrupted this list.
   const [place] = useState(takePlace)
+  const [selected, setSelected] = useState(() => place.selected ?? lastSelection())
   const [filter, setFilter] = useState(place.filter)
   const [task, setTask] = useState<Task>()
   const [sheet, setSheet] = useState<'settings' | 'offline'>()
@@ -139,16 +139,18 @@ function App() {
     return () => window.removeEventListener('hashchange', read)
   }, [])
   const idle = !task && !incoming && !sheet && !ticked && !undo && !busy && !temporary && !error
-  const offline = useOffline({
-    isIdleHome: () => idle && !document.querySelector('dialog[open], input:focus, select:focus'),
-    stuck: unreadable && !temporary,
-    reload: () => reloadInPlace(filter),
-  })
+  const update = () => reloadInPlace({ selected: selected ?? undefined, filter, scroll: place.scroll })
   // Another copy has updated and moved the data on. Nothing here can be saved any more, so follow it.
   const outdated = unreadable && !temporary && !!data
+  const offline = useOffline({
+    isIdleHome: () => idle && !document.querySelector('dialog[open], input:focus, select:focus'),
+    stuck: unreadable && !data,
+    reload: update,
+  })
+  const follow = useEffectEvent(update)
   useEffect(() => {
-    if (outdated && idle) reloadInPlace(filter)
-  }, [outdated, idle, filter])
+    if (outdated && idle) follow()
+  }, [outdated, idle])
   // The list first reveals the selected product, so this has to come after it.
   const opened = !!data
   useLayoutEffect(() => {
@@ -163,7 +165,7 @@ function App() {
   if (unreadable && !data)
     return (
       <Unreadable
-        searching={offline.update === 'searching'}
+        searching={offline.update === 'searching' || offline.update === 'ready'}
         online={online}
         startEmpty={collection.startEmpty}
       />
@@ -176,7 +178,8 @@ function App() {
 
   function select(p?: Product) {
     setSelected(p?.id ?? null)
-    rememberSelection(p?.id ?? null)
+    // A temporary list must not change what a later launch finds.
+    if (!temporary) rememberSelection(p?.id ?? null)
     if (p && p.category !== category) setFilter(undefined)
   }
   function go(next?: Task) {
@@ -388,7 +391,7 @@ function App() {
       proteinz was updated in another window, so nothing can be saved here any more. Reload to continue.
       Unsaved input will be lost.
       <div className="line">
-        <Button variant="outline" onClick={() => reloadInPlace(filter)}>
+        <Button variant="outline" onClick={update}>
           Reload
         </Button>
       </div>
@@ -528,26 +531,24 @@ function App() {
         returned={returned}
         online={online}
         ready={offline.ready && !temporary}
-        notices={
-          <>
-            {temporary && (
-              <div className="notice">
-                {unreadable
-                  ? 'Your saved products are still on this device, but cannot be opened yet. New ones last only in this tab.'
-                  : 'Storage is unavailable, so products last only in this tab.'}{' '}
-                Export a backup in Settings before closing.{' '}
-                <button
-                  onClick={() => {
-                    if (confirm('Reload to try storage again? Export your products first.')) location.reload()
-                  }}
-                >
-                  Try again
-                </button>
-              </div>
-            )}
-            {!task && !sheet && !incoming && !(outdated && idle) && failure}
-          </>
+        warning={
+          temporary && (
+            <div className="notice">
+              {unreadable
+                ? 'Your saved products are still on this device, but cannot be opened yet. New ones last only in this tab.'
+                : 'Storage is unavailable, so products last only in this tab.'}{' '}
+              Export a backup in Settings before closing.{' '}
+              <button
+                onClick={() => {
+                  if (confirm('Reload to try storage again? Export your products first.')) location.reload()
+                }}
+              >
+                Try again
+              </button>
+            </div>
+          )
         }
+        notices={!task && !sheet && !incoming && !(outdated && idle) && failure}
         setTarget={(update) =>
           void write((data) => ({
             ...data,

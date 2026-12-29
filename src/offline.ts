@@ -39,12 +39,14 @@ export function useOffline({ isIdleHome, stuck, reload }: Options) {
     const canSwitch = () => (stuck || (!interacted.current && !document.hidden)) && !signal.aborted
     let controlled = !!sw.controller
     let port: MessagePort | undefined
+    let registration: ServiceWorkerRegistration | undefined
     const fail = () => {
       if (!signal.aborted) setStatus('failed')
     }
     const timer = setTimeout(fail, 20_000)
     setStatus('pending')
 
+    /** Checks the files of the version in charge. Its answer lets a waiting update in, or old files go. */
     function verify() {
       const active = sw.controller
       if (!active || signal.aborted) return
@@ -64,8 +66,10 @@ export function useOffline({ isIdleHome, stuck, reload }: Options) {
         if (signal.aborted || active !== sw.controller) return
         clearTimeout(timer)
         setStatus(data === true ? 'ready' : 'failed')
-        if (data === true) active.postMessage({ type: 'DROP_OLD_FILES', script: import.meta.url })
         port?.close()
+        // Chromium can lose this request while the old worker is busy, as it is when a page loads. Now it is free.
+        if (canSwitch() && registration?.waiting) registration.waiting.postMessage('APPLY_UPDATE')
+        else if (data === true) active.postMessage({ type: 'DROP_OLD_FILES', script: import.meta.url })
       }
       active.postMessage('CHECK_SHELL', [channel.port2])
     }
@@ -89,9 +93,7 @@ export function useOffline({ isIdleHome, stuck, reload }: Options) {
     setup
       .then((reg) => {
         if (signal.aborted) return
-        const applyAtLaunch = () => {
-          if (canSwitch() && sw.controller) reg.waiting?.postMessage('APPLY_UPDATE')
-        }
+        registration = reg
         const watch = () => {
           const worker = reg.installing
           worker?.addEventListener(
@@ -100,7 +102,7 @@ export function useOffline({ isIdleHome, stuck, reload }: Options) {
               // An arriving worker is either installed or dropped. The first one came with this page.
               const installed = worker.state === 'installed'
               setUpdate(!installed ? 'unknown' : sw.controller ? 'ready' : 'none')
-              if (installed) applyAtLaunch()
+              if (installed) verify()
               else if (!reg.active) fail()
             },
             { once: true, signal },
@@ -117,10 +119,10 @@ export function useOffline({ isIdleHome, stuck, reload }: Options) {
           if (signal.aborted || reg.installing) return
           setUpdate(reg.waiting || outdated.current ? 'ready' : reached ? 'none' : 'unknown')
         }
-        const check = () => {
-          if (sw.controller && !canSwitch()) return
-          applyAtLaunch()
-          look.current()
+        /** On a launch or return. */
+        const start = () => {
+          verify()
+          if (!sw.controller || canSwitch()) look.current()
         }
         reg.addEventListener('updatefound', watch, { signal })
         document.addEventListener(
@@ -128,15 +130,13 @@ export function useOffline({ isIdleHome, stuck, reload }: Options) {
           () => {
             if (document.hidden || !(stuck || canResume())) return
             interacted.current = false
-            if (outdated.current) verify()
-            else check()
+            start()
           },
           { signal },
         )
-        if (stuck) window.addEventListener('online', check, { signal })
+        if (stuck) window.addEventListener('online', start, { signal })
         watch()
-        verify()
-        check()
+        start()
       })
       .catch(() => {
         fail()

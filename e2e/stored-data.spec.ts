@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
-import { addPack, drag, row, rows, typePrice } from './labels'
+import { activeRow, addPack, drag, row, rows, typePrice } from './labels'
 import { button, comeBack, dialog, expectFirstRun, expectReady, prompts } from './navigation'
 import { withReleases } from './releases'
 
@@ -42,6 +42,12 @@ const record = (page: Page, key: string, value?: Row) =>
       }),
     [key, value] as const,
   )
+
+// One stored price is in yen, so opening these lists asks for exchange rates.
+test.beforeEach(({ context }) =>
+  context.route('https://api.frankfurter.dev/**', (route) => route.fulfill({ status: 503 })),
+)
+
 const unopened = (page: Page) => page.getByRole('heading', { name: /^Your products are safe/ })
 
 test('an older collection opens without a question, and its copy lasts until a reset', async ({ page }) => {
@@ -78,11 +84,20 @@ test('a launch onto newer data updates by itself, even beside another copy', asy
       await record(page, 'collection', newer)
       deploy('valid')
       const second = await context.newPage()
+      const said: string[] = []
+      await second.exposeFunction('say', (text: string) => said.push(text))
+      await second.addInitScript(() =>
+        new MutationObserver(() => {
+          const status = document.querySelector('.hello [role="status"]')?.textContent
+          if (status) void (window as unknown as { say: (text: string) => void }).say(status)
+        }).observe(document, { childList: true, characterData: true, subtree: true }),
+      )
       await second.goto(url)
       await expect(second).toHaveTitle('proteinz v2', { timeout: 10000 })
       await expect(rows(second)).toHaveCount(3)
+      expect([...new Set(said)]).toEqual(['Looking for an update…'])
     },
-    readsNewer,
+    { head: readsNewer },
   )
 })
 
@@ -112,7 +127,7 @@ test('without an update the app says that the products are safe, saves a copy an
       await expect(page).toHaveTitle('proteinz v2', { timeout: 10000 })
       await expect(rows(page)).toHaveCount(3)
     },
-    readsNewer,
+    { head: readsNewer },
   )
 })
 
@@ -136,11 +151,11 @@ test('offline the app asks for a connection, then updates as soon as there is on
       await expect(page).toHaveTitle('proteinz v2', { timeout: 10000 })
       await expect(rows(page)).toHaveCount(3)
     },
-    readsNewer,
+    { head: readsNewer },
   )
 })
 
-test('an open list that another copy has moved on updates by itself', async ({ page, context, baseURL }) => {
+test('an open list that another copy has moved on updates by itself', async ({ page, baseURL }) => {
   await withReleases(
     baseURL!,
     async (url, deploy) => {
@@ -149,58 +164,79 @@ test('an open list that another copy has moved on updates by itself', async ({ p
       await record(page, 'collection', released(3))
       await page.reload()
       await expect(rows(page)).toHaveCount(3)
-      // A second open copy holds back every ordinary update.
-      const second = await context.newPage()
-      await second.goto(url)
-      await expectReady(second)
       await record(page, 'collection', newer)
       deploy('valid')
-      await comeBack(page)
+      // Reads the list again, but does not look for an ordinary update.
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')))
       await expect(page).toHaveTitle('proteinz v2', { timeout: 10000 })
       await expect(rows(page)).toHaveCount(3)
     },
-    readsNewer,
+    { head: readsNewer },
   )
 })
 
-test('an unsaved price stays on screen until the shopper reloads', async ({ page, baseURL }) => {
-  await withReleases(
-    baseURL!,
-    async (url, deploy) => {
-      await page.goto(url)
-      await expectReady(page)
-      await record(page, 'collection', released(3))
-      await page.reload()
-      // The selected product has a price, so its sheet opens first.
-      await row(page, 'Protein bars').click()
-      await page.locator('.dock-product').click()
-      await typePrice(page, '99')
-      await record(page, 'collection', newer)
-      deploy('valid')
-      await comeBack(page)
-      const alert = dialog(page).getByRole('alert')
-      await expect(alert).toContainText('proteinz was updated in another window')
-      await button(page, 'Done').click()
-      await expect(page.locator('.till')).toHaveText('€0.99')
-      await expect(alert).toHaveCount(1)
-      expect(await record(page, 'collection')).toEqual(newer)
-      await alert.getByRole('button', { name: 'Reload' }).click()
-      await expect(page).toHaveTitle('proteinz v2', { timeout: 10000 })
-      await expect(rows(page)).toHaveCount(3)
-    },
-    readsNewer,
-  )
-})
+for (const activated of [false, true])
+  test(`an unsaved price stays until the shopper reloads, ${activated ? 'with' : 'without'} the new version active`, async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await withReleases(
+      baseURL!,
+      async (url, deploy) => {
+        await page.goto(url)
+        await expectReady(page)
+        await record(page, 'collection', released(3))
+        await page.reload()
+        // The selected product has a price, so its sheet opens first.
+        await row(page, 'Protein bars').click()
+        await page.locator('.dock-product').click()
+        await typePrice(page, '99')
+        deploy('valid')
+        if (activated) {
+          const second = await context.newPage()
+          await second.goto(url)
+          await expect(second).toHaveTitle('proteinz v2', { timeout: 10000 })
+          await second.close()
+        }
+        await record(page, 'collection', newer)
+        await comeBack(page)
+        const alert = dialog(page).getByRole('alert')
+        await expect(alert).toContainText('proteinz was updated in another window')
+        // Time for an update that must not start.
+        await page.waitForTimeout(1500)
+        await button(page, 'Done').click()
+        await expect(page.locator('.till')).toHaveText('€0.99')
+        await expect(alert).toHaveCount(1)
+        await expect(page).toHaveTitle('proteinz')
+        expect(await record(page, 'collection')).toEqual(newer)
+        await alert.getByRole('button', { name: 'Reload' }).click()
+        await expect(page).toHaveTitle('proteinz v2', { timeout: 10000 })
+        await expect(rows(page)).toHaveCount(3)
+      },
+      { head: readsNewer },
+    )
+  })
 
 test('the app stays usable without the saved products and never replaces them', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
   await page.goto('/')
   await expectReady(page)
   await record(page, 'collection', newer)
+  const lastProduct = () => page.evaluate(() => localStorage.getItem('proteinz.lastProduct'))
+  await page.evaluate(() => localStorage.setItem('proteinz.lastProduct', 'saved'))
   await page.reload()
   await button(page, 'Start an empty list for now').click()
-  await expect(page.getByText(/Your saved products are still on this device/)).toBeVisible()
+  const warning = page.getByText(/Your saved products are still on this device/)
+  await expect(warning).toBeVisible()
   await addPack(page, '20', '99')
-  await expect(rows(page)).toHaveCount(1)
+  await addPack(page, '30', '199')
+  await expect(rows(page)).toHaveCount(2)
+  // The warning lasts as long as the list, so it must not lie on top of a product.
+  const [above, first] = await Promise.all([warning.boundingBox(), rows(page).first().boundingBox()])
+  expect(above!.y + above!.height).toBeLessThanOrEqual(first!.y)
+  await row(page, 'Pack 1').click()
+  await expect(activeRow(page)).toContainText('Pack 1')
   // A reset here clears only the temporary list, not what is waiting for a later version.
   await record(page, 'before-upgrade', released(2))
   page.once('dialog', (d) => d.accept())
@@ -209,6 +245,7 @@ test('the app stays usable without the saved products and never replaces them', 
   await expect(rows(page)).toHaveCount(0)
   expect(await record(page, 'before-upgrade')).toEqual(released(2))
   expect(await record(page, 'collection')).toEqual(newer)
+  expect(await lastProduct()).toBe('saved')
   await page.reload()
   await expect(unopened(page)).toBeVisible()
 })

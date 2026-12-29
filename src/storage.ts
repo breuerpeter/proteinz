@@ -1,5 +1,5 @@
 import { minTarget, maxTarget } from './wheel'
-import { createStore, del, get, promisifyRequest } from 'idb-keyval'
+import { createStore, get, promisifyRequest } from 'idb-keyval'
 import { canonical, validGTIN } from './gtin'
 import { isCurrency, priceStep } from './money'
 import {
@@ -273,7 +273,8 @@ export class ConflictError extends Error {
   }
 }
 
-export async function commit(data: Data, expected: number): Promise<number> {
+/** `erase` is for a reset, which promises to delete everything, including the copy from before an upgrade. */
+export async function commit(data: Data, expected: number, erase = false): Promise<number> {
   const snapshot = structuredClone(data)
   validate(snapshot)
   const revision = expected + 1
@@ -284,7 +285,8 @@ export async function commit(data: Data, expected: number): Promise<number> {
     const before = row && row.schemaVersion !== schemaVersion ? structuredClone(row) : undefined
     if (read(row).revision !== expected) throw new ConflictError()
     try {
-      if (before) rows.put(before, upgradeCopy)
+      if (erase) rows.delete(upgradeCopy)
+      else if (before) rows.put(before, upgradeCopy)
       rows.put({ schemaVersion, revision, data: snapshot }, 'collection')
     } catch (e) {
       rows.transaction.abort()
@@ -294,9 +296,6 @@ export async function commit(data: Data, expected: number): Promise<number> {
   })
   return revision
 }
-
-/** A reset promises to delete everything. */
-export const dropUpgradeCopy = () => del(upgradeCopy, store)
 
 function download(content: string, date: string) {
   const file = new Blob([content], { type: 'application/json;charset=utf-8' })
@@ -315,10 +314,17 @@ export function exportFile(data: Data): void {
   download(backup(data, now), now)
 }
 
-/** Whatever storage holds, in the backup format. The version that can read it can restore it. */
+/**
+ * Whatever storage holds. A backup has room for the data and its version, so the version that can read them
+ * can restore it. A row with anything else in it is kept whole instead.
+ */
 export async function storedCopy(exportedAt = new Date().toISOString()) {
-  const row = await get<Stored>('collection', store)
-  return JSON.stringify({ format, schemaVersion: row?.schemaVersion, exportedAt, ...(row?.data as object) })
+  const row = await get<unknown>('collection', store)
+  if (record(row) && record(row.data)) {
+    const { schemaVersion, revision: _revision, data, ...rest } = row
+    if (!Object.keys(rest).length) return JSON.stringify({ format, schemaVersion, exportedAt, ...row.data })
+  }
+  return JSON.stringify({ format, exportedAt, row })
 }
 
 export async function exportStored() {
