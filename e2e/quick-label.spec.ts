@@ -1,47 +1,53 @@
-import { activeRow, setPrice } from './labels'
-import { expect, test, type Page } from '@playwright/test'
-
-const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
-const field = (page: Page, name: string) => page.getByLabel(name, { exact: true })
+import { expect, test } from '@playwright/test'
+import { activeRow, dock, fillLabel, finishPrice, openLabel } from './labels'
+import { button, dialog, field, settled } from './navigation'
 
 test.beforeEach(async ({ page }) => {
   await page.route('https://api.frankfurter.dev/**', (route) => route.fulfill({ status: 503 }))
   await page.goto('/')
-  await button(page, 'Add first product').click()
-  await button(page, 'Enter manually').click()
 })
 
-test('one pack needs only protein and a price can be supplied later', async ({ page }) => {
-  await expect(field(page, 'Protein on the label')).toHaveValue('Per pack')
-  await expect(button(page, 'Use label')).toBeDisabled()
+test('each basis asks for only what it needs, and a price can follow later', async ({ page }) => {
+  await openLabel(page)
+  const next = button(page, 'Next: price')
+  await expect(button(page, 'Per 100 g')).toHaveAttribute('aria-pressed', 'true')
+  await expect(field(page, 'Pack weight')).toBeVisible()
+  await expect(next).toBeDisabled()
+  await button(page, 'Per serving').click()
   await expect(field(page, 'Pack weight')).toHaveCount(0)
-  await expect(field(page, 'Servings in pack')).toHaveCount(0)
-  await field(page, 'Protein (g)').fill('20')
-  await button(page, 'Use label').click()
-  await expect(activeRow(page).locator('.shelf')).toHaveText('No price')
-  await setPrice(page, '1.20')
-  await expect(activeRow(page)).toContainText('€1.50')
-  await expect(activeRow(page)).not.toContainText('0 kcal')
+  await expect(field(page, 'Servings in pack')).toBeVisible()
+  await button(page, 'Per pack').click()
+  await expect(dialog(page).getByRole('textbox')).toHaveCount(1)
+  await field(page, 'Protein, g').fill('20')
+  await next.click()
+  await expect(dialog(page)).toContainText('20 g protein')
+  await button(page, 'Skip price').click()
+  await expect(activeRow(page).locator('.shelf')).toHaveText('No price · 20 g protein')
+  await dock(page).click()
+  await finishPrice(page, '120')
+  await expect(activeRow(page).locator('.amount')).toHaveText('€1.50')
+  await expect(page.locator('.dock-facts')).not.toContainText('kcal')
 })
 
-test('a count is required for per-serving entry and decimal counts are allowed', async ({ page }) => {
-  await field(page, 'Protein on the label').selectOption({ label: 'Per serving' })
-  await field(page, 'Protein (g)').fill('8')
-  await expect(button(page, 'Use label')).toBeDisabled()
-  await field(page, 'Servings in pack').fill('0')
-  await expect(button(page, 'Use label')).toBeDisabled()
-  await field(page, 'Servings in pack').fill('2,5')
-  const price = field(page, 'Shelf price (EUR)')
-  await price.fill('1,2')
-  await page.evaluate(() => document.fonts.ready)
-  const before = await price.boundingBox()
-  await price.fill('1,234')
-  await expect(button(page, 'Use label')).toBeDisabled()
-  await expect(price).toHaveAttribute('aria-invalid', 'true')
-  expect(await price.boundingBox()).toEqual(before)
-  await price.fill('1,20')
-  await button(page, 'Use label').click()
-  await expect(activeRow(page)).toContainText('€1.50')
+test('a serving count can be a decimal, and an error never moves the fields', async ({ page }) => {
+  await openLabel(page)
+  await fillLabel(page, 'Per serving', '8', '2,5')
+  await settled(page)
+  const places = () =>
+    dialog(page)
+      .locator('input, .big')
+      .evaluateAll((all) => all.map((el) => el.getBoundingClientRect().toJSON()))
+  const before = await places()
+  const count = field(page, 'Servings in pack')
+  await count.fill('0')
+  await expect(count).toHaveAttribute('aria-invalid', 'true')
+  await expect(page.getByRole('alert')).toHaveText('Check the number of servings.')
+  await expect(button(page, 'Next: price')).toBeDisabled()
+  expect(await places()).toEqual(before)
+  await count.fill('2,5')
+  await count.press('Enter')
+  await finishPrice(page, '120')
+  await expect(activeRow(page).locator('.amount')).toHaveText('€1.50')
 })
 
 for (const [unit, amount, cost] of [
@@ -51,60 +57,52 @@ for (const [unit, amount, cost] of [
   ['lb', '0.125', '€1.32'],
 ]) {
   test('per 100 g accepts a pack weight in ' + unit, async ({ page }) => {
-    await field(page, 'Protein on the label').selectOption({ label: 'Per 100 g' })
-    await field(page, 'Protein (g)').fill('40')
-    await expect(button(page, 'Use label')).toBeDisabled()
+    await openLabel(page)
     await field(page, 'Weight unit').selectOption(unit)
-    await field(page, 'Pack weight').fill(amount)
-    await field(page, 'Shelf price (EUR)').fill('1.20')
-    await button(page, 'Use label').click()
+    await fillLabel(page, 'Per 100 g', '40', amount)
+    await button(page, 'Next: price').click()
+    await finishPrice(page, '120')
     // 2 oz = 1/8 lb = 56.69904625 g. At 40% protein 25 g costs €1.3228.
-    await expect(activeRow(page)).toContainText(cost)
+    await expect(activeRow(page).locator('.amount')).toHaveText(cost)
   })
 }
 
-test('Full label keeps the serving basis and partial data together', async ({ page }) => {
-  await field(page, 'Protein on the label').selectOption({ label: 'Per serving' })
-  await field(page, 'Protein (g)').fill('10')
-  await field(page, 'Shelf price (EUR)').fill('1.20')
-  await button(page, 'Full label').click()
-  await expect(page.getByRole('dialog')).toHaveCount(1)
-  await expect(field(page, 'Protein (g)')).toHaveValue('10')
-  await expect(field(page, 'Shelf price (EUR)')).toHaveValue('1.20')
-  await expect(button(page, 'Use label')).toBeDisabled()
-  await field(page, 'Servings in pack').fill('2')
-  await button(page, 'Use label').click()
-  await expect(activeRow(page)).toContainText('€1.50')
+test('protein above the possible amount is rejected per 100 g only', async ({ page }) => {
+  await openLabel(page)
+  await fillLabel(page, 'Per 100 g', '101', '50')
+  await expect(page.getByRole('alert')).toHaveText('Enter up to 100 g protein, above zero.')
+  await expect(button(page, 'Next: price')).toBeDisabled()
+  await button(page, 'Per pack').click()
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await expect(button(page, 'Next: price')).toBeEnabled()
 })
 
-test.describe('missing region', () => {
-  test.use({ locale: 'en' })
-  test('choose the currency before entering the first price', async ({ page }) => {
-    await field(page, 'Protein (g)').fill('20')
-    await expect(field(page, 'Shelf price')).toBeDisabled()
-    await field(page, 'Currency').selectOption('JPY')
-    const price = field(page, 'Shelf price (JPY)')
-    await price.fill('100.1')
-    await expect(button(page, 'Use label')).toBeDisabled()
-    await price.fill('100')
-    await button(page, 'Use label').click()
-    await expect(activeRow(page)).toContainText('¥125')
+for (const [locale, code, digits, shelf, amount] of [
+  ['en', 'JPY', '100', '¥100', '¥125'],
+  ['es-AR', 'EUR', '120', '€1,20', '€1,50'],
+]) {
+  test.describe('a browser set to ' + locale, () => {
+    test.use({ locale })
+    test('asks for the currency before the first price', async ({ page }) => {
+      await openLabel(page)
+      await fillLabel(page, 'Per pack', '20')
+      await button(page, 'Next: price').click()
+      await expect(page.locator('.keys')).toHaveCount(0)
+      await page.keyboard.type('5')
+      await field(page, 'Currency').selectOption(code)
+      await expect(page.locator('.till')).toHaveText(/0$/)
+      await finishPrice(page, digits)
+      await expect(activeRow(page).locator('.shelf')).toHaveText(shelf + ' · 20 g protein')
+      await expect(activeRow(page).locator('.amount')).toHaveText(amount)
+    })
+    test('allows a pack without a price or a currency', async ({ page }) => {
+      await openLabel(page)
+      await fillLabel(page, 'Per pack', '20')
+      await button(page, 'Next: price').click()
+      await button(page, 'Skip price').click()
+      await expect(activeRow(page).locator('.shelf')).toContainText('No price')
+      await dock(page).click()
+      await expect(field(page, 'Currency')).toBeVisible()
+    })
   })
-})
-
-test.describe('unsupported region', () => {
-  test.use({ locale: 'es-AR' })
-  test('an unpriced pack keeps an accessible currency choice in Edit', async ({ page }) => {
-    await field(page, 'Protein (g)').fill('20')
-    await button(page, 'Use label').click()
-    await button(page, 'Edit label').click()
-    const picker = field(page, 'Currency')
-    await expect(picker).toBeVisible()
-    await expect(page.getByRole('textbox', { name: /Shelf price/ })).toHaveCount(0)
-    await picker.selectOption('EUR')
-    await field(page, 'Shelf price (EUR)').fill('1.2')
-    await button(page, 'Use label').click()
-    await expect(activeRow(page).locator('.shelf')).toHaveText('€1,20')
-    await expect(activeRow(page)).toContainText('€1,50')
-  })
-})
+}

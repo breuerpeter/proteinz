@@ -1,35 +1,37 @@
-import { activeRow, enterPack, shelfInput, starSelected } from './labels'
-import { test, expect, type Page } from '@playwright/test'
+import { expect, test } from '@playwright/test'
 import { join } from 'node:path'
+import {
+  addPack,
+  collection,
+  drag,
+  ja,
+  openLabel,
+  openMore,
+  openProduct,
+  openScan,
+  priceTile,
+  quark,
+  row,
+} from './labels'
+import { button, expectReady, field, ruler, settled } from './navigation'
 
-const sizes = [
-  [320, 740],
-  [390, 844],
-  [430, 932],
-  [768, 1024],
-  [1440, 1050],
-]
-const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 for (const colorScheme of ['light', 'dark'] as const) {
-  test('inspect all widths in ' + colorScheme, async ({ page, context }, info) => {
-    test.setTimeout(110000)
-    await page.emulateMedia({ colorScheme })
-    await page.goto('/')
-    await expect(page.getByTitle('Ready offline', { exact: true })).toBeVisible()
-    await page.evaluate(() => document.fonts.ready)
-    async function review(name: string, selector?: string) {
-      for (const [width, height] of sizes) {
-        await page.setViewportSize({ width, height })
-        await page.evaluate((sel) => {
-          window.scrollTo(0, 0)
-          if (sel) document.querySelector(sel)?.scrollIntoView({ block: 'center' })
-        }, selector)
+  for (const [width, height] of [
+    [320, 740],
+    [390, 844],
+    [430, 932],
+    [768, 1024],
+    [1440, 1050],
+  ]) {
+    test(`every screen at ${width} px in ${colorScheme}`, async ({ page, context }, info) => {
+      await page.setViewportSize({ width, height })
+      await page.emulateMedia({ colorScheme })
+      await page.goto('/')
+      await expectReady(page)
+      async function review(name: string) {
+        await settled(page)
         const overflow = await page.evaluate(() => document.body.scrollWidth - innerWidth)
-        expect.soft(overflow, name + ' ' + width).toBeLessThanOrEqual(0)
-        if (name === 'comparison' && width === 390) {
-          const box = await activeRow(page).boundingBox()
-          expect(box!.y + box!.height).toBeLessThan(height - 66)
-        }
+        expect.soft(overflow, name).toBeLessThanOrEqual(0)
         await page.screenshot({
           animations: 'disabled',
           path: join(
@@ -38,33 +40,36 @@ for (const colorScheme of ['light', 'dark'] as const) {
           ),
         })
       }
-    }
-    await review('launch')
-    await enterPack(page, 'Arla Der Cremige', '1.99', 'Save product')
-    await review('solo')
-    await enterPack(page, 'ja! Skyr Natur', '1.29', 'Save product')
-    await starSelected(page)
-    await enterPack(page, 'Speisequark', '1.19', 'Save product')
-    await enterPack(page)
-    await review('entry')
-    await button(page, 'Edit label').click()
-    await shelfInput(page).fill('1.10')
-    await review('edit')
-    await button(page, 'Use label').click()
-    await review('comparison')
-    await activeRow(page).click()
-    await review('details')
-    await button(page, 'Close').click()
-    await page.locator('.ranked').filter({ hasText: 'ja! Skyr Natur' }).click()
-    await review('switched-comparison')
-    await button(page, 'Settings').click()
-    await review('settings')
-    await button(page, 'Close').click()
-    await page.getByRole('slider').press('PageUp')
-    await expect(page.getByRole('heading', { level: 1 })).toHaveAccessibleName('35 g protein')
-    await context.setOffline(true)
-    await page.reload()
-    await expect(page.getByTitle('Ready offline')).toBeVisible()
-    await review('offline')
-  })
+      await review('1-first')
+      await openLabel(page)
+      await review('2-label')
+      await button(page, 'Close').click()
+      await addPack(page, '50', '300')
+      await review('3-solo')
+      await collection(page, ['p01', 'p03', 'p04', 'p05', 'p02'], { prices: { p02: 110 } })
+      for (const name of [ja, quark]) await drag(row(page, name), 100)
+      await expect(page.locator('.flash, .spark')).toHaveCount(0)
+      await review('4-list')
+      await openProduct(page)
+      await review('5-product')
+      await openMore(page)
+      await review('6-more')
+      await priceTile(page).click()
+      await review('7-keypad')
+      await button(page, 'Back').click()
+      await button(page, 'Close').click()
+      await openScan(page)
+      await field(page, 'Name or barcode').fill('skyr')
+      await review('8-search')
+      await button(page, 'Close').click()
+      await button(page, 'Settings').click()
+      await review('9-settings')
+      await button(page, 'Close').click()
+      await ruler(page).press('End')
+      await context.setOffline(true)
+      await page.reload()
+      await expect(button(page, 'Offline')).toBeVisible()
+      await review('10-offline')
+    })
+  }
 }

@@ -1,74 +1,68 @@
 .protein-ruler {
-  position: relative;
+  position: absolute;
+  inset: auto 0 22px;
   height: 66px;
-  margin-top: auto;
-  width: 100%;
-  flex: none;
-  color: #dfe6ff;
+  color: #fff;
+  cursor: ew-resize;
+  touch-action: pan-y pinch-zoom;
   user-select: none;
   -webkit-user-select: none;
-  -webkit-tap-highlight-color: transparent;
-}
-.protein-ruler[tabindex] {
-  touch-action: pan-y pinch-zoom;
-  cursor: ew-resize;
 }
 .protein-ruler:focus-visible {
-  outline: 2px solid white;
+  outline: 2px solid #fff;
   outline-offset: -2px;
 }
 .ruler-ticks {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  overflow: hidden;
 }
 .ruler-ticks i {
   position: absolute;
   bottom: 0;
-  height: 15px;
-  width: 1px;
-  border-radius: 2px 2px 0 0;
-  background: #b8c5ff99;
-  transform: translateX(-50%);
+  height: 13px;
+  width: 1.5px;
+  margin-left: -0.75px;
+  border-radius: 2px;
+  background: #ffffff80;
 }
 .ruler-ticks .major {
+  height: 26px;
   width: 2px;
-  height: 32px;
-  background: #dce1ff;
+  margin-left: -1px;
+  background: #fff;
 }
 .ruler-ticks span {
   position: absolute;
-  top: -26px;
+  bottom: 33px;
   left: 50%;
   transform: translateX(-50%);
-  font-style: normal;
   font:
-    500 13px Inter,
+    600 13px/18px Inter,
     sans-serif;
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
   letter-spacing: -0.02em;
   white-space: nowrap;
 }
-.protein-ruler::before,
 .protein-ruler::after {
   content: '';
   position: absolute;
   left: 50%;
-  transform: translateX(-50%);
-  background: var(--needle);
+  bottom: 0;
+  width: 4px;
+  height: 44px;
+  margin-left: -2px;
+  border-radius: 3px;
+  background: var(--lime);
   pointer-events: none;
 }
-.protein-ruler::before {
-  width: 14px;
-  height: 11px;
-  bottom: 50px;
-  clip-path: polygon(0 0, 100% 0, 50% 100%);
-}
-.protein-ruler::after {
-  width: 4px;
-  height: 47px;
-  bottom: 0;
-  box-shadow: 0 0 12px #cedf5333;
+@media (prefers-reduced-motion: no-preference) {
+  .protein-ruler {
+    transition: bottom 0.55s var(--spring);
+  }
+  .ruler-ticks:not([data-dragging]),
+  .ruler-ticks:not([data-dragging]) i {
+    transition:
+      transform 0.18s ease-out,
+      left 0.18s ease-out;
+  }
 }

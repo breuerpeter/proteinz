@@ -1,10 +1,10 @@
 # proteinz
 
-[Open proteinz](https://protei.nz/) to compare grocery prices, portions and calories for the same amount of protein. Try the example, then scan, search or enter a label with **Add**. Drag the ruler to change grams of protein. Tap a product to compare every other row with it.
+[Open proteinz](https://protei.nz/) to compare grocery prices, portions and calories for the same amount of protein. Scan a pack, type its shelf price and see at once whether it is the cheapest protein on your list. Drag the ruler to change grams of protein.
 
-**Pay up to** is the most you could pay for that pack to match the highlighted product’s cost per gram of protein. Select a priced product to see limits for unpriced ones.
+**Best value up to** is the most you could pay for a pack before another one on your list is the better buy. Tap a product to compare the others with it. Tap it again for its label, price and nutrition.
 
-Tap the highlighted product’s name for nutrition and favorites, or its shelf price to edit the label. To work on another pack while keeping your comparison, swipe it right to reveal favorite actions or left to reveal editing and removal. Tap an action to use it.
+Swipe a product right to star it and right again to remove the star. Swipe left to delete it. **Undo** brings it back.
 
 Your collection lives on your device. Install from the browser menu, open the app online once and export a backup in Settings before changing devices.
 

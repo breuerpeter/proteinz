@@ -1,70 +1,128 @@
 import { Button } from '@/components/ui/button'
-import { useEffect, useRef, type ReactNode } from 'react'
-import { ChevronDown, Star, X } from 'lucide-react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { ArrowLeft, X } from 'lucide-react'
 import type { Data, Product, Sort } from './model'
-import { remove } from './draft'
 import { packPrice } from './math'
 import { decimalText, moneyFromCents, money, type Exchange } from './money'
 
-type SheetProps = {
-  title: string
-  close: () => void
-  children: ReactNode
-  footer?: ReactNode
-}
-
-export function Sheet({ title, close, children, footer }: SheetProps) {
+/** The one modal surface. Its views replace each other, so moving between tasks never stacks sheets. */
+export function Dialog({ view, close, children }: { view?: string; close: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null)
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = ref.current!
     el.showModal()
+    el.querySelector<HTMLElement>('#sheet-title')?.focus({ preventScroll: true })
+    // Close before React removes it. That returns focus to the control that opened the sheet.
     return () => el.close()
   }, [])
   return (
     <dialog
       ref={ref}
-      aria-label={title}
+      data-view={view}
+      aria-labelledby="sheet-title"
       onCancel={(e) => {
+        if (e.target !== ref.current) return
         e.preventDefault()
         close()
+      }}
+      onClose={(e) => {
+        if (e.target !== ref.current) return
+        // Chrome skips the cancel event on a second Escape. Going back must still show the earlier view.
+        close()
+        requestAnimationFrame(() => {
+          if (ref.current && !ref.current.open) ref.current.showModal()
+        })
       }}
       onClick={(e) => {
         if (e.target === ref.current) close()
       }}
     >
-      <section>
-        <div className="line">
-          <h2>{title}</h2>
-          <Button variant="ghost" size="icon" aria-label="Close" onClick={close}>
-            <X />
-          </Button>
-        </div>
-        {footer ? <div className="sheet-body">{children}</div> : children}
-        {footer}
-      </section>
+      {children}
     </dialog>
   )
 }
-export const sorts = { cost: 'Cost', calories: 'Calories', balanced: 'Balanced' }
-export function SortPicker({ sort, change }: { sort: Sort; change: (sort: Sort) => void }) {
+
+type PanelProps = {
+  title: string
+  close: () => void
+  back?: () => void
+  actions?: ReactNode
+  footer?: ReactNode
+  children: ReactNode
+}
+
+export function Panel({ title, close, back, actions, footer, children }: PanelProps) {
+  const heading = useRef<HTMLHeadingElement>(null)
+  const body = useRef<HTMLDivElement>(null)
+  // The keyboard, a new Save bar and an error all take space. Keep the field being typed in above them.
+  useEffect(() => {
+    const view = body.current!
+    const observer = new ResizeObserver(() => {
+      const field = document.activeElement?.closest('input, select')
+      if (field && view.contains(field))
+        (field.closest('.field') ?? field).scrollIntoView({ block: 'nearest' })
+    })
+    for (const el of [view, ...view.children]) observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+  // Start at the title. That announces the view and keeps the on-screen keyboard closed.
+  useLayoutEffect(() => heading.current?.focus({ preventScroll: true }), [])
   return (
-    <label className="picker">
-      By {sorts[sort].toLowerCase()}
-      <ChevronDown size={16} />
-      <select aria-label="Rank by" value={sort} onChange={(e) => change(e.target.value as Sort)}>
-        {Object.entries(sorts).map(([v, n]) => (
-          <option key={v} value={v}>
-            {n}
-          </option>
-        ))}
-      </select>
-    </label>
+    <section className="panel">
+      <header className="sheet-head">
+        {back && (
+          <Button variant="secondary" size="icon" className="round" aria-label="Back" onClick={back}>
+            <ArrowLeft />
+          </Button>
+        )}
+        <h2 id="sheet-title" tabIndex={-1} ref={heading}>
+          {title}
+        </h2>
+        {actions}
+        {!back && (
+          <Button variant="secondary" size="icon" className="round" aria-label="Close" onClick={close}>
+            <X />
+          </Button>
+        )}
+      </header>
+      <div className="sheet-body" ref={body}>
+        {children}
+      </div>
+      {footer && <div className="sheet-foot">{footer}</div>}
+    </section>
   )
 }
-export function Preferred({ active }: { active: boolean }) {
-  return active ? (
-    <Star size={15} className="star" fill="currentColor" aria-label="Preferred" role="img" />
-  ) : null
+
+export function Sheet({ close, ...panel }: Omit<PanelProps, 'back'>) {
+  return (
+    <Dialog close={close}>
+      <Panel close={close} {...panel} />
+    </Dialog>
+  )
+}
+
+/** Stays for 7 seconds, and for as long as it has focus. */
+export function UndoMessage({ text, undo, done }: { text: string; undo: () => void; done: () => void }) {
+  const [held, hold] = useState(false)
+  const finish = useRef(done)
+  finish.current = done
+  useEffect(() => {
+    if (held) return
+    const timer = window.setTimeout(() => finish.current(), 7000)
+    return () => clearTimeout(timer)
+  }, [held, text])
+  return (
+    <div className="toast" role="status" onFocus={() => hold(true)} onBlur={() => hold(false)}>
+      <span>{text}</span>
+      <button onClick={undo}>Undo</button>
+    </div>
+  )
+}
+
+export const sorts: Record<Sort, string> = {
+  cost: 'Cheapest',
+  calories: 'Leanest',
+  balanced: 'Best balance',
 }
 export const day = (date: string | null) =>
   date
@@ -73,18 +131,27 @@ export const day = (date: string | null) =>
 export const catName = (data: Data, id: number) =>
   data.categories.find((c) => c.id === id)?.name ?? 'Choose category'
 export const decimal = (n: number, digits = 1) => decimalText(n, digits)
-export function packLabel(p: Product, fx: Exchange, includeOriginal = false) {
-  const original = moneyFromCents(p.priceCents, p.priceCurrency)
+export function packLabel(p: Product, fx: Exchange) {
+  if (!p.priceCents) return 'No price'
   const amount = packPrice(p, fx)
-  if (!p.priceCents) return '—'
-  if (p.priceCurrency === fx.currency || !Number.isFinite(amount)) return original
-  const converted = money(amount, fx.currency)
-  return includeOriginal ? converted + ' (' + original + ')' : converted
+  return p.priceCurrency === fx.currency || !Number.isFinite(amount)
+    ? moneyFromCents(p.priceCents, p.priceCurrency)
+    : money(amount, fx.currency)
 }
-export const preferred = (data: Data, p: Product) => data.preferred[p.category] === p.id
-export type Write = (data: Data) => Promise<boolean>
-export async function deleteProduct(data: Data, product: Product, write: Write) {
-  return confirm('Delete ' + product.name + ' from this device?') && write(remove(data, product.id))
+/** Facts on one line. When space runs out, the last ones go before the first is cut. */
+export const Facts = ({ parts }: { parts: string[] }) =>
+  parts.map((part, i) => (
+    <span key={i}>
+      {i > 0 && ' · '}
+      {part}
+    </span>
+  ))
+/** Food for the target, or a number of packs when the label has no weight. */
+export function portion(foodGrams: number, packs: number) {
+  if (Number.isFinite(foodGrams)) return decimal(foodGrams, 0) + ' g to eat'
+  if (!Number.isFinite(packs)) return ''
+  const count = +packs.toFixed(2)
+  return (count === 0 ? '<' + decimalText(0.01) : decimalText(count)) + (count === 1 ? ' pack' : ' packs')
 }
 export const isOffProduct = (url: string) => /^https:\/\/world\.openfoodfacts\.org\/product\/\d+$/.test(url)
 export function Credit({ url = '', inline = false }: { url?: string; inline?: boolean }) {

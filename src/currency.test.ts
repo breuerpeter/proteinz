@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { delta, metrics, rank, relativeScore, threshold, verdict } from './math'
+import { delta, metrics, rank, threshold } from './math'
 import { starters } from './test-products'
 import { defaults } from './model'
 import { money } from './money'
@@ -20,8 +20,9 @@ describe('currency comparisons', () => {
     const c = { ...a, id: 'c', priceCents: 128, priceCurrency: 'GBP' as const }
     expect(metrics(a, 25, defaults, usd).cost).toBeCloseTo(50 / 53, 10)
     expect(delta(b, c, 25, usd).cost).toBe(0)
-    expect(relativeScore(a, b, defaults, usd)).toBeCloseTo(100, 10)
-    expect(verdict(b, a, 25, usd).summary).toBe('Same cost · Same calories')
+    const score = (p: typeof a | typeof b) => metrics(p, 25, defaults, usd).utility
+    expect(score(a) / score(b)).toBeCloseTo(1, 12)
+    expect(delta(b, a, 25, usd)).toMatchObject({ cost: 0, calories: 0 })
     for (const sort of ['cost', 'balanced'] as const) {
       expect(rank([a, c], b, sort, defaults, usd).map((x) => x.rank)).toEqual([1, 1, 1])
     }
@@ -39,7 +40,8 @@ describe('currency comparisons', () => {
     expect(delta(offer, ja, 25, usd).cost).toBe(0)
     expect(delta({ ...offer, priceCents: 159 }, ja, 25, usd).cost).toBeLessThanOrEqual(-0.01)
     expect(rank([ja], offer, 'cost', defaults, usd).map((x) => x.rank)).toEqual([1, 1])
-    expect(verdict({ ...b, priceCents: 100 }, a, 25, usd).summary).toBe('$0.47 cheaper · Same calories')
+    // ($1 − $2) × 25 ÷ 53
+    expect(delta({ ...b, priceCents: 100 }, a, 25, usd).cost).toBeCloseTo(-25 / 53, 12)
   })
   it('uses a whole yen as the increment when prices are entered and displayed in yen', () => {
     const jpy = { currency: 'JPY' as const, rates: {} }
@@ -52,8 +54,9 @@ describe('currency comparisons', () => {
       match: null,
       reduction: 3300,
     })
-    expect(verdict(trial, ref, 25, jpy).summary).toBe('Same cost · Same calories')
-    expect(verdict(trial, ref, 50, jpy).summary).toBe('¥1 cheaper · Same calories')
+    // Half a yen at 25 g and one yen at 50 g.
+    expect(delta(trial, ref, 25, jpy).cost).toBe(0)
+    expect(delta(trial, ref, 50, jpy).cost).toBe(-1)
     expect(rank([ref], trial, 'cost', defaults, jpy, 25).map((row) => row.rank)).toEqual([1, 1])
     expect(rank([ref], trial, 'cost', defaults, jpy, 50).map((row) => row.rank)).toEqual([1, 2])
   })

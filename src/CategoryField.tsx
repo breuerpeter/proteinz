@@ -10,9 +10,10 @@ type Props = {
   draft: Draft
   categories: Category[]
   set: (draft: Draft) => void
+  error?: string
 }
 
-export default function CategoryField({ draft, categories, set }: Props) {
+export default function CategoryField({ draft, categories, set, error }: Props) {
   const picker = useRef<HTMLSelectElement>(null)
   const { custom } = draft
 
@@ -40,12 +41,18 @@ export default function CategoryField({ draft, categories, set }: Props) {
     set({ ...draft, custom: { ...custom, category } })
   }
 
+  const state = {
+    id: 'field-category',
+    'aria-invalid': !!error,
+    'aria-describedby': error ? 'error-category' : undefined,
+  }
   return (
-    <div className="category-row">
+    <div className="field category-row" data-invalid={error ? '' : undefined}>
       {custom ? (
         <label>
           <span>Category name</span>
           <Input
+            {...state}
             autoFocus
             maxLength={500}
             required
@@ -57,6 +64,7 @@ export default function CategoryField({ draft, categories, set }: Props) {
         <label>
           <span>Category</span>
           <NativeSelect
+            {...state}
             ref={picker}
             aria-label="Category"
             value={draft.p.category}
@@ -82,6 +90,11 @@ export default function CategoryField({ draft, categories, set }: Props) {
       >
         {custom ? 'Cancel' : 'New'}
       </Button>
+      {error && (
+        <small role="alert" id="error-category">
+          {error}
+        </small>
+      )}
     </div>
   )
 }

@@ -24,45 +24,47 @@ export default function ProteinTarget({ grams }: { grams: number }) {
 
   return (
     <h1 className="target" aria-label={grams + ' g protein'}>
-      <svg viewBox="-133 0 633.141 100.439" fill="currentColor" fillRule="evenodd" aria-hidden="true">
-        {/* The p starts at 23 and the baseline is 82. The digits have a 99-unit baseline. */}
-        <g className="amount" transform="translate(-9 23) scale(0.59596)">
+      <svg viewBox="-168 0 416 112" fill="currentColor" fillRule="evenodd" aria-hidden="true">
+        {/* Digits stand on y = 99. The wordmark's own baseline is 82, so 59 + 82 x 0.49 meets it. */}
+        <g className="digits" transform="translate(-14)">
           {digits}
         </g>
-        <path
-          className="unit"
-          transform="translate(0 44.439) scale(0.682927)"
-          d="M46.5 1H62V53C62 72.5 51.2 82 30 82C19.2 82 10 79.6 3.4 75L9 62.4C15 66.3 22 68 29.7 68C41 68 45.4 63.4 45.4 54V49C41 54 35 56 26 56C9.1 56 0 46.3 0 28C0 10.1 9.5 0 26 0C35 0 41 2.4 45.5 8ZM16.8 28C16.8 37.4 21.3 42.2 31.1 42.2C40.7 42.2 45.4 37.5 45.4 28C45.4 18.6 40.7 13.8 31.1 13.8C21.3 13.8 16.8 18.6 16.8 28Z"
-        />
-        <g className="logotype" transform="translate(61.141)">
-          <path d="M0 24H16L17 31Q23 23 36 23C53 23 62 34 62 53C62 72 52 83 36 83Q24 83 18 76V94L0 100ZM18 53C18 62.9 22.3 68 31 68C39.7 68 44 62.9 44 53C44 43.1 39.7 38 31 38C22.3 38 18 43.1 18 53Z" />
+        <g transform="translate(0 59) scale(0.49)">
           <path
-            transform="translate(69)"
-            d="M0 24H16L17 33C20 26 26 23 35 23H38L32 40H30Q18 40 18 54V82H0Z"
+            className="unit"
+            transform="translate(0 44.439) scale(0.682927)"
+            d="M46.5 1H62V53C62 72.5 51.2 82 30 82C19.2 82 10 79.6 3.4 75L9 62.4C15 66.3 22 68 29.7 68C41 68 45.4 63.4 45.4 54V49C41 54 35 56 26 56C9.1 56 0 46.3 0 28C0 10.1 9.5 0 26 0C35 0 41 2.4 45.5 8ZM16.8 28C16.8 37.4 21.3 42.2 31.1 42.2C40.7 42.2 45.4 37.5 45.4 28C45.4 18.6 40.7 13.8 31.1 13.8C21.3 13.8 16.8 18.6 16.8 28Z"
           />
-          <path
-            transform="translate(107)"
-            d="M0 53C0 33.3 10.1 23 31.5 23C52.9 23 63 33.3 63 53S52.9 83 31.5 83C10.1 83 0 72.7 0 53ZM18 53C18 63.4 22.2 68 31.5 68C40.8 68 45 63.4 45 53S40.8 38 31.5 38C22.2 38 18 42.6 18 53Z"
-          />
-          <path
-            transform="translate(172)"
-            d="M7 10L25 4V24H43V38H25V59C25 65 27 67 34 67H42V82H31C14 82 7 76 7 60V38H0V24H7Z"
-          />
-          <path
-            transform="translate(219)"
-            d="M0 53Q0 23 31 23C51.1 23 61 33.6 61 52V58H18C19 66 23 69.5 31.5 69.5C38 69.5 41 68 43 63.5H60.5C57.6 76.8 48.6 83 31 83Q0 83 0 53ZM18 47H43C42.5 39.6 38 36 31 36C23.4 36 19 39.8 18 47Z"
-          />
-          <path d="M287 24H305V82H287Z" />
-          <path fill="var(--needle)" d="M283 0H309L296 19Z" />
-          <path
-            transform="translate(314)"
-            d="M0 24H16L17 31C21 26 27 23 37 23C52 23 59 32 59 48V82H41V50Q41 38 30 38Q18 38 18 51V82H0Z"
-          />
-          <path
-            opacity="0.5"
-            transform="translate(380)"
-            d="M5 24H57V37L20 73L34 68H59L54 82H-1V69L36 33L22 38H0Z"
-          />
+          <g className="logotype" transform="translate(61.141)">
+            <path d="M0 24H16L17 31Q23 23 36 23C53 23 62 34 62 53C62 72 52 83 36 83Q24 83 18 76V94L0 100ZM18 53C18 62.9 22.3 68 31 68C39.7 68 44 62.9 44 53C44 43.1 39.7 38 31 38C22.3 38 18 43.1 18 53Z" />
+            <path
+              transform="translate(69)"
+              d="M0 24H16L17 33C20 26 26 23 35 23H38L32 40H30Q18 40 18 54V82H0Z"
+            />
+            <path
+              transform="translate(107)"
+              d="M0 53C0 33.3 10.1 23 31.5 23C52.9 23 63 33.3 63 53S52.9 83 31.5 83C10.1 83 0 72.7 0 53ZM18 53C18 63.4 22.2 68 31.5 68C40.8 68 45 63.4 45 53S40.8 38 31.5 38C22.2 38 18 42.6 18 53Z"
+            />
+            <path
+              transform="translate(172)"
+              d="M7 10L25 4V24H43V38H25V59C25 65 27 67 34 67H42V82H31C14 82 7 76 7 60V38H0V24H7Z"
+            />
+            <path
+              transform="translate(219)"
+              d="M0 53Q0 23 31 23C51.1 23 61 33.6 61 52V58H18C19 66 23 69.5 31.5 69.5C38 69.5 41 68 43 63.5H60.5C57.6 76.8 48.6 83 31 83Q0 83 0 53ZM18 47H43C42.5 39.6 38 36 31 36C23.4 36 19 39.8 18 47Z"
+            />
+            <path d="M287 24H305V82H287Z" />
+            <path fill="var(--lime)" d="M283 0H309L296 19Z" />
+            <path
+              transform="translate(314)"
+              d="M0 24H16L17 31C21 26 27 23 37 23C52 23 59 32 59 48V82H41V50Q41 38 30 38Q18 38 18 51V82H0Z"
+            />
+            <path
+              opacity="0.55"
+              transform="translate(380)"
+              d="M5 24H57V37L20 73L34 68H59L54 82H-1V69L36 33L22 38H0Z"
+            />
+          </g>
         </g>
       </svg>
     </h1>

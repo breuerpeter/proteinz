@@ -1,6 +1,25 @@
-import { enterPack, activeRow, shelfInput, setPrice, starSelected } from './labels'
 import { test, expect, type Page } from '@playwright/test'
-import { addProduct, expectEmptyFooter, expectSoloFooter, openSearch } from './navigation'
+import {
+  activeRow,
+  addPack,
+  drag,
+  fillLabel,
+  finishPrice,
+  openProduct,
+  openScan,
+  row,
+  rows,
+  submitCode,
+  typePrice,
+} from './labels'
+import {
+  button,
+  dialog,
+  expectFirstRun,
+  expectReady as expectMarker,
+  exportBackup,
+  field,
+} from './navigation'
 import { createHash } from 'node:crypto'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
@@ -23,46 +42,33 @@ test('Pages only caches real build assets as immutable and returns 404 for missi
 })
 
 async function expectReady(page: Page) {
-  await expect(page.getByTitle('Ready offline', { exact: true }).first()).toBeVisible()
+  await expectMarker(page)
   expect(await page.evaluate(() => navigator.serviceWorker.controller?.state)).toBe('activated')
 }
 
-const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
-const field = (page: Page, label: string) => page.getByLabel(label, { exact: true })
-const product = 'Local Skyr'
-
-async function typeCode(page: Page, expected: 'quick label' | 'local' = 'local') {
-  await addProduct(page).click()
-  await button(page, 'Scan barcode').click()
-  await field(page, 'Barcode').fill('012345678905')
-  await button(page, 'Use barcode').click()
-  if (expected === 'local') await expect(page.getByRole('dialog')).toHaveCount(0)
+const code = '012345678905'
+/** Open a pack that is already on the list by its barcode, then leave its price alone. */
+async function findPack(page: Page) {
+  await submitCode(page, code)
+  await expect(dialog(page)).toHaveAccessibleName('Pack 1')
+  await button(page, 'Close').click()
+  await expect(dialog(page)).toHaveCount(0)
 }
-
 async function saveLabel(page: Page) {
   if (await page.evaluate(() => navigator.onLine)) {
     await page.route('**/api/off/product', (route) => route.fulfill({ status: 404, json: {} }))
   }
-  await typeCode(page, 'quick label')
-  await expect(field(page, 'Protein on the label')).toBeVisible()
-  await expect(page.getByRole('dialog')).toContainText('012345678905')
-  await button(page, 'Full label').click()
-  await expect(field(page, 'Barcode')).toHaveValue('012345678905')
-  await field(page, 'Name').fill(product)
-  await page.getByRole('combobox', { name: 'Category', exact: true }).selectOption({ label: 'Skyr' })
-  await field(page, 'Usable grams').fill('500')
-  await field(page, 'Protein (g)').fill('10.6')
-  await field(page, 'Energy (kcal)').fill('65')
-  await shelfInput(page).fill('1.29')
-  await button(page, 'Save product').click()
-  await expect(page.getByRole('dialog')).toHaveCount(0)
-  await expect(activeRow(page).locator('.shelf')).toHaveText('€1.29')
+  await submitCode(page, code)
+  await expect(dialog(page)).toHaveAccessibleName('Copy the label')
+  await expect(dialog(page)).toContainText(code)
+  await fillLabel(page, 'Per 100 g', '10.6', '500')
+  await button(page, 'Next: price').click()
+  await finishPrice(page, '129')
+  await expect(activeRow(page).locator('.shelf')).toHaveText('€1.29 · 500 g')
 }
+const shelf = (page: Page) => activeRow(page).locator('.shelf')
 
-test('a label saved after an offline cold start matches locally on the next launch', async ({
-  context,
-  page,
-}) => {
+test('a pack added after an offline cold start is found on the next launch', async ({ context, page }) => {
   await page.goto('/')
   await expectReady(page)
   await page.close()
@@ -75,41 +81,39 @@ test('a label saved after an offline cold start matches locally on the next laun
   const second = await context.newPage()
   await second.goto('/')
   await expectReady(second)
-  await typeCode(second)
-  await expect(activeRow(second).locator('.name')).toHaveText(product)
-  await expect(activeRow(second).locator('.shelf')).toHaveText('€1.29')
-  await button(second, 'Edit label').click()
-  await shelfInput(second).fill('0.99')
+  await submitCode(second, code)
+  await expect(second.locator('.till')).toHaveText('€1.29')
+  await typePrice(second, '99')
   await button(second, 'Close').click()
-  await expect(activeRow(second).locator('.shelf')).toHaveText('€1.29')
-  await expectSoloFooter(second)
-  await enterPack(second)
-  await expect(second.locator('.ranked')).toHaveCount(2)
-  await second.locator('.ranked').filter({ hasText: product }).click()
-  await expect(activeRow(second).locator('.shelf')).toHaveText('€1.29')
-  await starSelected(second)
+  await expect(shelf(second)).toHaveText('€1.29 · 500 g')
+  await button(second, 'Undo').click()
+  await expect(second.locator('.till')).toHaveText('€0.99')
+  await button(second, 'Close').click()
+  await addPack(second, '20')
+  await drag(row(second, 'Pack 1'), 100)
+  await expect(row(second, 'Pack 1')).toHaveAttribute('data-starred')
   await second.reload()
-  await expect(activeRow(second).locator('.star')).toBeVisible()
+  await expect(rows(second)).toHaveCount(2)
+  await expect(row(second, 'Pack 1')).toHaveAttribute('data-starred')
+  await expect(row(second, 'Pack 1').locator('.shelf')).toHaveText('€1.29 · 500 g')
 })
 
-test('an active worker alone cannot promise offline readiness when storage is blocked', async ({ page }) => {
+test('with storage blocked the app says so, never promises offline use and can still export', async ({
+  page,
+}) => {
   await page.addInitScript(() => Object.defineProperty(window, 'indexedDB', { value: undefined }))
   await page.goto('/')
   await page.evaluate(async () => {
     await navigator.serviceWorker.ready
   })
-  await expect(page.getByText(/Storage unavailable/)).toBeVisible()
-  await expect(page.getByTitle('Ready offline', { exact: true })).toHaveCount(0)
+  await expect(page.getByText(/Storage is unavailable, so products last only in this tab/)).toBeVisible()
+  await expect(page.locator('main[data-offline]')).toHaveCount(0)
   await saveLabel(page)
-  await button(page, 'Settings').click()
-  const pending = page.waitForEvent('download')
-  await button(page, 'Export backup').click()
-  const stream = await (await pending).createReadStream()
-  const content = await stream.toArray()
-  const backup = JSON.parse(Buffer.concat(content).toString('utf8'))
-  expect(backup.products).toMatchObject([{ name: product, priceCents: 129, barcode: '012345678905' }])
+  expect((await exportBackup(page)).products).toMatchObject([
+    { name: 'Pack 1', priceCents: 129, barcode: code },
+  ])
   await page.reload()
-  await expectEmptyFooter(page)
+  await expectFirstRun(page)
 })
 
 test('the installed shell opens in a new tab offline and never handles API requests', async ({
@@ -230,17 +234,16 @@ test('a fresh launch picks up a new release without a button or a second launch'
     await cold.goto(url)
     await expect(cold).toHaveTitle('proteinz v2', { timeout: 10000 })
     await expectReady(cold)
-    await expect(button(cold, 'Update app')).toHaveCount(0)
     await context.setOffline(true)
     await cold.reload()
     await expect(cold).toHaveTitle('proteinz v2')
     await expectReady(cold)
-    await typeCode(cold)
-    await expect(activeRow(cold).locator('.shelf')).toHaveText('€1.29')
+    await findPack(cold)
+    await expect(shelf(cold)).toHaveText('€1.29 · 500 g')
   })
 })
 
-test('opening another copy leaves the first tab and its active comparison on the current release', async ({
+test('opening another copy leaves the first tab and its open product on the current release', async ({
   page,
   context,
   baseURL,
@@ -249,11 +252,10 @@ test('opening another copy leaves the first tab and its active comparison on the
     await page.goto(url)
     await expectReady(page)
     await saveLabel(page)
-    await enterPack(page, 'Arla Skyr Natur', '1.10')
-    const local = page.locator('.ranked').filter({ hasText: product })
-    await expect(local.locator('.delta')).toHaveText('+€0.05')
-    await activeRow(page).click()
-    await expect(page.getByRole('dialog', { name: 'Nutrition & sources' })).toBeVisible()
+    await addPack(page, '49.5', '110')
+    const other = row(page, 'Pack 1').locator('.gap')
+    await expect(other).toHaveText('€0.05 more')
+    await openProduct(page)
     deploy('valid')
     const second = await context.newPage()
     await second.goto(url)
@@ -261,11 +263,10 @@ test('opening another copy leaves the first tab and its active comparison on the
     const waitingState = () => page.evaluate(async () => (await navigator.serviceWorker.ready).waiting?.state)
     await expect.poll(waitingState).toBe('installed')
     await page.bringToFront()
-    await expect(page.getByRole('dialog', { name: 'Nutrition & sources' })).toBeVisible()
+    await expect(dialog(page)).toHaveAccessibleName('Pack 2')
     await button(page, 'Close').click()
-    await expect(activeRow(page).locator('.shelf')).toHaveText('€1.10')
-    await expect(activeRow(page).locator('.cost')).toHaveText('€0.56')
-    await expect(local.locator('.delta')).toHaveText('+€0.05')
+    await expect(activeRow(page).locator('.amount')).toHaveText('€0.56')
+    await expect(other).toHaveText('€0.05 more')
     await expect(second).toHaveTitle('proteinz')
     expect(await waitingState()).toBe('installed')
     await page.close()
@@ -276,18 +277,18 @@ test('opening another copy leaves the first tab and its active comparison on the
   })
 })
 
-test('a failed update leaves the app usable and a valid one waits silently during a label edit', async ({
+test('a failed update changes nothing, and a valid one waits for open sheets and Undo', async ({
   page,
   baseURL,
 }) => {
   await withReleases(baseURL!, async (url, deploy) => {
     await page.goto(url)
     await expectReady(page)
-    await enterPack(page)
     await saveLabel(page)
-    await starSelected(page)
+    await addPack(page, '20')
+    await drag(row(page, 'Pack 1'), 100)
     // A worker can remain registered while an asset is evicted. A 200 response
-    // with an incorrect body must not restore the readiness indicator.
+    // with an incorrect body must not restore the readiness marker.
     deploy('damaged')
     await page.evaluate(async () => {
       for (const name of await caches.keys()) {
@@ -299,7 +300,7 @@ test('a failed update leaves the app usable and a valid one waits silently durin
     await button(page, 'Settings').click()
     const retry = button(page, 'Retry offline setup')
     await expect(retry).toBeVisible()
-    await expect(page.getByTitle('Ready offline', { exact: true })).toHaveCount(0)
+    await expect(page.locator('main[data-offline]')).toHaveCount(0)
     deploy('initial')
     await retry.click()
     await button(page, 'Close').click()
@@ -322,40 +323,37 @@ test('a failed update leaves the app usable and a valid one waits silently durin
           check()
         })
       })
-    await typeCode(page)
-    await button(page, 'Edit label').click()
-    await expect(shelfInput(page)).toHaveValue('1.29')
-    await shelfInput(page).fill('0.99')
+    const comeBack = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    await submitCode(page, code)
+    await typePrice(page, '99')
     deploy('broken')
     expect(await update()).toBe('redundant')
-    await expect(shelfInput(page)).toHaveValue('0.99')
+    await expect(page.locator('.till')).toHaveText('€0.99')
     deploy('valid')
     expect(await update()).toBe('installed')
-    await expect(button(page, 'Update app')).toHaveCount(0)
-    await expect(
-      page.getByText(/Finish the current offer before updating|A new version is ready/),
-    ).toHaveCount(0)
-    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
-    await expect(shelfInput(page)).toHaveValue('0.99')
+    await comeBack()
+    await expect(page.locator('.till')).toHaveText('€0.99')
     await button(page, 'Close').click()
-    await expect(button(page, 'Update app')).toHaveCount(0)
-    await expect(page.locator('.ranked')).toHaveCount(2)
-    await expect(activeRow(page).locator('.shelf')).toHaveText('€1.29')
-    await expect(activeRow(page).locator('.star')).toBeVisible()
-    await openSearch(page)
-    await page.getByRole('searchbox').fill('Skyr')
-    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
-    await expect(page.getByRole('searchbox')).toHaveValue('Skyr')
-    await button(page, 'Clear search').click()
+    // The discarded amount can still come back, so the switch keeps waiting.
+    await expect(button(page, 'Undo')).toBeVisible()
+    await comeBack()
+    await expect(rows(page)).toHaveCount(2)
+    await expect(shelf(page)).toHaveText('€1.29 · 500 g')
+    await openScan(page)
+    await field(page, 'Name or barcode').fill('Pack')
+    await comeBack()
+    await expect(field(page, 'Name or barcode')).toHaveValue('Pack')
     await expect(page).toHaveTitle('proteinz')
     await button(page, 'Close').click()
-    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    await expect(button(page, 'Undo')).toHaveCount(0, { timeout: 10000 })
+    await comeBack()
     await expect(page).toHaveTitle('proteinz v2')
     await expectReady(page)
+    await expect(row(page, 'Pack 1')).toHaveAttribute('data-starred')
   })
 })
 
-test('close the entire browser, reopen offline, save, and reopen again', async ({
+test('close the entire browser, reopen offline, change a price, and reopen again', async ({
   playwright,
   baseURL,
 }, info) => {
@@ -382,16 +380,16 @@ test('close the entire browser, reopen offline, save, and reopen again', async (
     await context.close()
     context = await launch()
     const cold = await open(true)
-    await typeCode(cold)
-    await expect(activeRow(cold).locator('.shelf')).toHaveText('€1.29')
-    await setPrice(cold, '0.99', 'Save changes')
-    await expect(activeRow(cold).locator('.shelf')).toHaveText('€0.99')
-    await expect(activeRow(cold).locator('.cost')).toHaveText('€0.47')
+    await submitCode(cold, code)
+    await expect(cold.locator('.till')).toHaveText('€1.29')
+    await finishPrice(cold, '99')
+    await expect(shelf(cold)).toHaveText('€0.99 · 500 g')
+    await expect(activeRow(cold).locator('.amount')).toHaveText('€0.47')
     await context.close()
     context = await launch()
     const next = await open(true)
-    await typeCode(next)
-    await expect(activeRow(next).locator('.shelf')).toHaveText('€0.99')
+    await findPack(next)
+    await expect(shelf(next)).toHaveText('€0.99 · 500 g')
   } finally {
     await context.close()
   }

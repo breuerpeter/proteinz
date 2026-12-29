@@ -1,4 +1,4 @@
-/* Compile the registry's utilities without a global reset on the comparison dial. */
+/* Compile the registry's utilities without a global reset on the stage. */
 @import 'tailwindcss/theme.css' layer(theme);
 @import 'tailwindcss/utilities.css' source(none);
 @source './components/ui';
@@ -16,7 +16,7 @@
   --color-input: var(--wash);
   --color-border: var(--line);
   --color-ring: var(--primary);
-  --color-accent: var(--tint);
+  --color-accent: var(--wash);
   --color-accent-foreground: var(--ink);
   --color-muted: var(--wash);
   --color-muted-foreground: var(--soft);
@@ -31,6 +31,14 @@
     .picker select,
     select::picker(select) {
       appearance: base-select;
+    }
+    /* This kind of select starts its text in the top left corner. */
+    select[data-slot] {
+      display: flex;
+      align-items: center;
+    }
+    .field select[data-slot] {
+      justify-content: flex-end;
     }
     select::picker-icon {
       display: none;

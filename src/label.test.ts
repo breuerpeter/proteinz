@@ -1,9 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { blank, defaults, fresh, other } from './model'
-import { metrics, threshold, verdict, rank } from './math'
+import { delta, metrics, threshold, rank } from './math'
 import { validate } from './storage'
 import { gramsFor } from './label'
-import { readTrip } from './trip'
 
 const bar = {
   ...blank(),
@@ -37,8 +36,9 @@ describe('shelf labels', () => {
       expect(m.calories).toBeNaN()
       expect(m.utility).toBeNaN()
       expect(m.foodGrams).toEqual(product.grams ? 62.5 : NaN)
-      expect(verdict(product, yogurt, 25).headline).toContain('cheaper')
-      expect(verdict({ ...product, priceCents: 120 }, yogurt, 25).headline).toBe('Same cost')
+      // €1.4875 against €1.50
+      expect(delta(product, yogurt, 25).cost).toBeCloseTo(-0.0125, 12)
+      expect(delta({ ...product, priceCents: 120 }, yogurt, 25).cost).toBe(0)
       expect(threshold({ ...product, priceCents: 0 }, yogurt).max).toBe(120)
       expect(threshold(yogurt, product).max).toBe(297)
     }
@@ -63,16 +63,5 @@ describe('shelf labels', () => {
     expect(gramsFor(1, 'lb')).toBe(453.59237)
     expect(gramsFor(1, 'oz')).toBe(28.349523125)
     expect(gramsFor(8, 'oz')).toBe(gramsFor(0.5, 'lb'))
-  })
-  it('expires only on a future launch after 24 h, with safe recovery from broken data', () => {
-    const now = 1000000000
-    const saved = JSON.stringify({ updated: now, items: [{ p: bar }] })
-    expect(readTrip(saved, now + 86399999).items).toEqual([{ p: bar }])
-    expect(readTrip(saved, now + 86400000).items).toEqual([])
-    const interrupted = JSON.stringify({ updated: now, items: [], first: bar.id, fallback: 'manual' })
-    expect(readTrip(interrupted, now)).toMatchObject({ fallback: 'manual' })
-    expect(readTrip(interrupted, now + 86400000)).toEqual({ items: [] })
-    for (const invalid of ['{', 'null', JSON.stringify({ updated: now, items: [{}] })])
-      expect(readTrip(invalid, now).items).toEqual([])
   })
 })

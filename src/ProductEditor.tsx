@@ -1,532 +1,378 @@
-import CategoryField from './CategoryField'
+import { useRef, useState, type ReactNode } from 'react'
+import { ChevronDown, Copy, Star, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
-import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Trash2 } from 'lucide-react'
-import { labelUnit, packSize, nextPackName } from './label'
-import { CurrencySelect } from './Settings'
-import { nutrients, type Data, type Product, type Quality } from './model'
-import { asPrice, findMatch, hasChanges, readNumber, start, type Draft, type Action } from './draft'
-import { packPrice, parsePrice } from './math'
-import { decimalText, moneyFromCents, places, priceText, type Currency } from './money'
-import { sourceUrl } from './storage'
+import CategoryField from './CategoryField'
+import { findMatch, hasChanges, lowEnergy, overweight, readNumber, type Draft } from './draft'
 import { useExchange } from './exchange'
 import { validGTIN } from './gtin'
-import { deleteProduct, Sheet, type Write } from './ui'
-import { labels } from './Results'
+import { labelUnit } from './label'
+import { kjOrigin } from './lookup'
+import { limit, metrics } from './math'
+import { defaults, nutrients, type Data, type Product } from './model'
+import { decimalText, money, moneyFromCents } from './money'
+import { sourceUrl } from './storage'
+import { Credit, day, decimal, isOffProduct, packLabel, Panel } from './ui'
+
+const nutrientNames = {
+  fat: 'Fat',
+  saturatedFat: 'Saturated fat',
+  carbohydrate: 'Carbohydrate',
+  sugars: 'Sugars',
+  fiber: 'Fiber',
+  salt: 'Salt',
+}
+const bases = ['as sold', 'dry', 'drained', 'powder', 'raw', 'shelled', 'edible', 'variable weight']
+type NumberKey = (typeof nutrients)[number] | 'protein' | 'grams' | 'kcal' | 'servings'
+type TextKey = 'barcode' | 'name' | 'brand' | 'url' | 'notes' | 'retailer'
 
 type Props = {
   draft: Draft
-  trip: Product[]
   data: Data
-  set: (d: Draft) => void
-  write: Write
-  busy: boolean
+  category?: number
   problem: ReactNode
+  busy: boolean
   loading: boolean
-  lookup: () => void
   online: boolean
-  replaceLabel: (match: Product) => void
-  submit: (action: Action) => void
-  finish: () => void
-  cancelEdit: () => void
-  children?: ReactNode
+  set: (draft: Draft) => void
+  close: () => void
+  price: () => void
+  save: () => void
+  star: (id: string, on: boolean) => void
+  copy: () => void
+  remove: (id: string) => void
+  openOther: (p: Product) => void
+  lookup: () => void
 }
 
-const qualityMax = {
-  diaas: 300,
-  diaasConfidence: 100,
-  leucineMgPerG: 1000,
-  leucineConfidence: 100,
-}
-type NumberKey = keyof Quality | (typeof nutrients)[number] | 'protein' | 'grams' | 'kcal' | 'servings'
-const nutrientPairs = [
-  ['fat', 'saturatedFat'],
-  ['carbohydrate', 'sugars'],
-  ['fiber', 'salt'],
-] as const
-const qualityPairs = [
-  ['diaas', 'diaasConfidence'],
-  ['leucineMgPerG', 'leucineConfidence'],
-] as const
-// Reveal the message once on entry into an invalid state, preserving input focus.
-function FieldError({ id, children }: { id: string; children: ReactNode }) {
-  const error = useRef<HTMLElement>(null)
-  useLayoutEffect(() => {
-    if (document.activeElement?.getAttribute('aria-describedby') === id) {
-      error.current?.scrollIntoView({ block: 'nearest' })
-    }
-  }, [id])
-  return (
-    <small role="alert" id={id} ref={error}>
-      {children}
-    </small>
-  )
+function quality(p: Product, q: number, category = '') {
+  if (p.diaas === null || p.diaasConfidence === null) return 'Unknown'
+  const word = q > 1.1 ? 'High' : q >= 1 ? 'Good' : 'Medium'
+  return word + (p.origins.diaas === 'Edited' ? ', edited by you' : ', estimated from ' + category)
 }
 
-export function copyVariant(d: Draft): Draft {
-  const { p } = d
-  const next = {
-    ...p,
-    id: crypto.randomUUID(),
-    priceCents: 0,
-    barcode: '',
-    starterId: null,
-    priceConfirmedAt: null,
-    importedAt: null,
-    url: '',
-    origins: { label: 'Copied variant' },
-  }
-  const copiedGrams = d.base?.grams ?? d.copiedGrams
-  if (copiedGrams) {
-    next.grams = 0
-    if (p.servings !== undefined) next.servings = 0
-  }
-  return { ...start(next, true), copiedGrams, custom: d.custom, changed: true }
-}
-
-export default function ProductEditor({
-  draft: d,
-  trip,
-  data,
-  set,
-  write,
-  busy,
-  problem,
-  loading,
-  lookup,
-  online,
-  replaceLabel,
-  submit,
-  finish,
-  cancelEdit,
-  children,
-}: Props) {
-  const { p } = d
-  const copiedWeight = useRef<HTMLInputElement>(null)
-  // showModal focuses Close on mount. A copied size needs its own weight before anything else.
-  useEffect(() => {
-    copiedWeight.current?.focus()
-  }, [p.id])
+/** Shows a product and edits it. Fields stay in the draft until Save, or until the keypad adds the product. */
+export default function ProductEditor(props: Props) {
+  const { draft, data, problem, busy, loading, set } = props
+  const { p, base, custom } = draft
   const fx = useExchange()
-  const products = [...data.products, ...trip]
-  const settings = data.settings
-  const old = data.products.find((o) => o.id === p.id)
-  const alternatives = products.filter((row) => row.id !== p.id)
-  const other = findMatch({ ...data, products: alternatives }, { barcode: p.barcode, starterId: p.starterId })
-  const counted = p.servings !== undefined
-  const maxNutrient = counted ? 50000 : 100
-  const impossibleWeight = !!(p.grams && p.servings && p.servings * p.protein > p.grams + 1e-9)
-  const pendingCurrency = !!settings.currencyPending
-  const changeCurrency = (currency: Currency) =>
-    void write({
-      ...data,
-      settings: { ...settings, currency, currencyPending: false },
-    })
-  const otherOnTrip = other && trip.some((row) => row.id === other.id)
-  const otherSize = !!old?.grams && !!p.grams && p.grams !== old.grams
-  const [choice, decide] = useState<'correct' | ''>('')
-  const [validation, setValidation] = useState<'name' | 'url'>()
-  const badCode = !!p.barcode && !validGTIN(p.barcode)
-  const codeFirst = d.fromScan && !p.importedAt
-  const custom = d.custom
-  const selected = custom?.category ?? data.categories.find((c) => c.id === p.category)
-  const labelChanged =
-    old &&
-    Object.keys(p).some(
-      (key) =>
-        key !== 'priceConfirmedAt' &&
-        key !== 'origins' &&
-        p[key as keyof Product] !== old[key as keyof Product],
-    )
-  const valid = !!(
-    (counted ? p.servings : p.grams) &&
-    !impossibleWeight &&
-    p.protein &&
-    selected?.name.trim() &&
-    p.basis.trim() &&
-    !d.invalid.length &&
-    !badCode
+  const target = data.settings.targetGrams
+  const m = metrics(p, target, defaults, fx)
+  const others = data.products.filter((row) => row.id !== p.id)
+  // Judge the pack within the category in view, unless it belongs elsewhere.
+  const within = props.category === p.category ? p.category : undefined
+  const max = limit(
+    p,
+    others.filter((row) => within === undefined || row.category === within),
+    fx,
   )
-  const sameSize = d.copiedGrams !== undefined && d.copiedGrams === p.grams
-  const canUseLabel =
-    valid && (d.copiedGrams === undefined || !!p.grams) && !sameSize && (!other || other.id === p.id)
-  const category = selected?.name || (custom ? 'New category' : 'Choose category')
-  function edit(patch: Partial<Product>, fields = d.fields, invalid = d.invalid) {
-    if (validation && validation in patch) setValidation(undefined)
+  const saved = data.products.some((row) => row.id === p.id)
+  const starred = data.starred.includes(p.id)
+  const counted = p.servings !== undefined
+  const highest = counted ? 50000 : 100
+  const more = useRef<HTMLDetailsElement>(null)
+  const editor = useRef<HTMLDivElement>(null)
+  // An imported label shows what is missing at once. Otherwise wait for Save.
+  const [checked, check] = useState(!base && !!p.importedAt)
+  const [accepted, accept] = useState('')
+  const [warned, warn] = useState('')
+  const energy = p.kcal + ' / ' + p.protein
+  const duplicate = p.barcode ? findMatch({ ...data, products: others }, { barcode: p.barcode }) : undefined
+  const selected = custom?.category ?? data.categories.find((c) => c.id === p.category)
+
+  const errors: Record<string, string> = {}
+  for (const key of draft.invalid)
+    errors[key] =
+      key === 'grams'
+        ? 'Enter a positive weight.'
+        : key === 'protein' || key === 'servings'
+          ? 'Use a positive value up to ' + (key === 'protein' ? highest : 1e6) + '.'
+          : 'Use 0–' + (key === 'kcal' ? highest * 10 : highest) + '.'
+  if (overweight(p)) errors.grams = 'Protein cannot exceed the pack weight.'
+  if (draft.copiedGrams && p.grams === draft.copiedGrams) errors.grams = 'Enter a different pack weight.'
+  if (p.barcode && !validGTIN(p.barcode)) errors.barcode = 'Check the barcode length and digits.'
+  if (duplicate) errors.barcode = duplicate.name + ' already has this barcode.'
+  if (checked) {
+    if (!p.name.trim()) errors.name = 'Enter a name.'
+    if (!selected) errors.category = 'Choose a category.'
+    else if (!selected.name.trim()) errors.category = 'Enter a category name.'
+    if (!p.protein) errors.protein ??= 'Copy the protein from the label.'
+    if (!p.grams && (!counted || draft.copiedGrams)) errors.grams ??= 'Copy the weight from the label.'
+    if (counted && !p.servings) errors.servings ??= 'Copy the number of servings.'
+    if (!sourceUrl(p.url)) errors.url = 'Enter a valid HTTPS link without credentials.'
+  }
+
+  function edit(patch: Partial<Product>, fields = draft.fields, invalid = draft.invalid) {
     const origins = { ...p.origins }
     for (const key of Object.keys(patch)) origins[key] = 'Edited'
-    set({
-      ...d,
-      p: { ...p, ...patch, origins },
-      fields,
-      invalid,
-      changed: true,
-    })
+    set({ ...draft, p: { ...p, ...patch, origins }, fields, invalid, changed: true })
   }
-
-  // The field projects the current currency. Only typing replaces the original amount and currency.
-  const converted = !!p.priceCents && p.priceCurrency !== fx.currency
-  const projected = packPrice(p, fx)
-  const amount = !converted ? d.price : Number.isFinite(projected) ? priceText(projected, fx.currency) : ''
-  const digits = places(fx.currency)
-  const badPrice = !p.priceCents && (!!d.price || !!old)
-  const priceLabel = 'Shelf price (' + fx.currency + ')'
-  const priceField = (
-    <label>
-      <span>{priceLabel}</span>
-      <Input
-        id="offer-price"
-        aria-label={priceLabel}
-        value={amount}
-        placeholder={
-          converted ? moneyFromCents(p.priceCents, p.priceCurrency) : old ? 'Required' : 'Optional'
-        }
-        inputMode={digits ? 'decimal' : 'numeric'}
-        autoComplete="off"
-        onChange={({ currentTarget: field }) => {
-          const price = field.value
-          set({
-            ...d,
-            price,
-            changed: true,
-            p: {
-              ...p,
-              priceCurrency: fx.currency,
-              priceCents: parsePrice(price, fx.currency) ?? 0,
-            },
-          })
-        }}
-        aria-invalid={badPrice}
-        aria-describedby={badPrice ? 'shelf-error' : undefined}
-        onFocus={({ currentTarget: field }) => {
-          const { value } = field
-          field.select()
-          // Touch WebKit places the caret after the tap. Leave later taps and typing alone.
-          if (value && matchMedia('(pointer: coarse)').matches) {
-            setTimeout(() => {
-              if (document.activeElement === field && field.value === value) field.select()
-            }, 0)
-          }
-        }}
-        onBlur={() => {
-          if (p.priceCents && !converted && d.price !== asPrice(p)) set({ ...d, price: asPrice(p) })
-        }}
-      />
-      {badPrice && (
-        <FieldError id="shelf-error">
-          {!d.price
-            ? 'Enter a shelf price.'
-            : digits
-              ? 'Positive price · up to 2 decimals'
-              : 'Enter a positive whole price.'}
-        </FieldError>
-      )}
-    </label>
-  )
-  function number(key: NumberKey, label: string, max: number, optional = false) {
-    const previousWeight = key === 'grams' ? d.copiedGrams : undefined
-    const missing = key === 'grams' || key === 'kcal' || key === 'servings'
-    const value = p[key]
-    const raw =
-      d.fields[key] ??
-      (typeof value === 'number' && (value || (optional && !missing))
-        ? decimalText(value)
-        : typeof value === 'string'
-          ? '<' + decimalText(Number(value.slice(1)))
-          : '')
-    const update = (s: string) => {
-      const bound = nutrients.some((k) => k === key) && s.startsWith('<')
-      const parsed = readNumber(
-        bound ? s.slice(1) : s,
-        max,
-        !missing && optional && key !== 'diaas' && !bound,
-      )
-      const errors = d.invalid.filter((k) => k !== key)
-      if (parsed === null && (!optional || s.trim())) errors.push(key)
-      if (key === 'grams') decide('')
-      edit(
-        {
-          [key]: parsed === null ? (optional && !missing ? null : 0) : bound ? '<' + parsed : parsed,
-        },
-        { ...d.fields, [key]: s },
-        errors,
-      )
-    }
-    const invalid = d.invalid.includes(key)
-    return (
-      <label key={key}>
-        <span>{key.endsWith('Confidence') ? 'Confidence (%)' : label}</span>
-        <Input
-          inputMode={nutrients.some((k) => k === key) ? 'text' : 'decimal'}
-          value={raw}
-          onChange={(e) => update(e.target.value)}
-          aria-label={label}
-          aria-invalid={invalid || (key === 'grams' && sameSize)}
-          aria-describedby={invalid ? key + '-error' : key === 'grams' && sameSize ? 'size-error' : undefined}
-          ref={previousWeight ? copiedWeight : undefined}
-          placeholder={previousWeight ? 'Was ' + previousWeight + ' g' : optional ? '—' : '0'}
-        />
-        {invalid && (
-          <FieldError id={key + '-error'}>
-            {key === 'grams'
-              ? 'Enter a positive weight.'
-              : optional && key !== 'diaas'
-                ? 'Use 0–' + max + '.'
-                : 'Use a positive value up to ' + max + '.'}
-          </FieldError>
-        )}
-      </label>
-    )
-  }
-  function text(
-    key: 'barcode' | 'name' | 'brand' | 'url' | 'notes' | 'retailer',
-    label: string,
-    error?: string,
-  ) {
-    const invalid = key === validation || (key === 'barcode' && badCode)
-    return (
-      <label>
-        <span>{label}</span>
-        <Input
-          maxLength={key === 'notes' ? 5000 : key === 'url' ? 2048 : 500}
-          inputMode={key === 'barcode' ? 'numeric' : 'text'}
-          value={p[key]}
-          id={'label-' + key}
-          aria-label={label}
-          aria-invalid={invalid}
-          aria-describedby={invalid ? key + '-error' : undefined}
-          onChange={(e) => edit({ [key]: e.target.value })}
-        />
-        {invalid && <FieldError id={key + '-error'}>{error}</FieldError>}
-      </label>
-    )
-  }
-
-  function check(action: 'new' | 'label' | 'trip') {
-    const issue = action !== 'trip' && !p.name.trim() ? 'name' : !sourceUrl(p.url) ? 'url' : undefined
-    if (issue) {
-      setValidation(issue)
+  function submit() {
+    // Missing values only become errors now, so ask the draft rather than the messages on screen.
+    const missing = [
+      !p.name.trim() && 'name',
+      !p.grams && (!counted || draft.copiedGrams) && 'grams',
+      !selected?.name.trim() && 'category',
+      counted && !p.servings && 'servings',
+      !p.protein && 'protein',
+      !sourceUrl(p.url) && 'url',
+    ].filter(Boolean)
+    const first = Object.keys(errors)[0] ?? missing[0]
+    if (first) {
+      check(true)
+      const inside = more.current?.querySelector('#field-' + first)
+      if (inside) more.current!.open = true
       requestAnimationFrame(() => {
-        document.getElementById('label-' + issue)?.focus()
+        const field = editor.current?.querySelector<HTMLElement>('#field-' + first)
+        field?.focus()
+        field?.scrollIntoView({ block: 'center' })
       })
       return
     }
-
-    if (action === 'trip') {
-      const name = p.name.trim() || nextPackName(products)
-      set({ ...d, p: { ...p, name }, editing: false, changed: false })
-      return
-    }
-    if (
-      p.kcal > 0 &&
-      p.kcal < 3.8 * p.protein &&
-      !confirm(
-        'Energy looks low for this protein content. Have you checked that both values use the same portion?',
-      )
-    )
-      return
-    submit(action)
+    const untouched = base && base.kcal === p.kcal && base.protein === p.protein
+    if (lowEnergy(p) && !untouched && accepted !== energy && warned !== energy) return warn(energy)
+    accept(energy)
+    if (base || p.priceCents) props.save()
+    else props.price()
   }
-  const barcode = (
-    <div className="barcode-field">
-      {text('barcode', 'Barcode', 'Check the barcode length and digits.')}
-      {loading ? (
-        <button className="link" onClick={() => set({ ...d })}>
-          Cancel lookup
-        </button>
-      ) : (
-        !old &&
-        !counted &&
-        !p.importedAt &&
-        validGTIN(p.barcode) &&
-        !other &&
-        online && (
-          <button className="link" onClick={lookup}>
-            Look up barcode online
-          </button>
-        )
-      )}
-      {d.warning && !p.importedAt && <p role="status">{d.warning}</p>}
-      {other && other.id !== p.id && (
-        <div className="notice">
-          <p role="alert">
-            {other.barcode ? 'Barcode' : 'Starter'} {otherOnTrip ? 'on this trip' : 'saved'} for {other.name}{' '}
-            · {packSize(other)}.
-          </p>
-          <button
-            onClick={() => {
-              if (
-                !confirm(
-                  otherOnTrip
-                    ? 'Open the pack from this trip and discard these edits?'
-                    : 'Open the saved product and discard these edits?',
-                )
-              )
-                return
-              replaceLabel(other)
-            }}
-          >
-            {otherOnTrip ? 'Open trip product' : 'Open saved product'}
-          </button>
-          {!old && <button onClick={() => set(copyVariant(d))}>New variant without the old barcode</button>}
-        </div>
-      )}
-    </div>
-  )
 
-  const onTrip = trip.some((row) => row.id === p.id)
-  const invalidLabel = busy || !canUseLabel || badPrice || (otherSize && !choice)
-  const disabled = pendingCurrency || invalidLabel || !p.priceCents
-  function close() {
-    if (!onTrip && !old && hasChanges(d) && !confirm('Discard this label?')) return
-    cancelEdit()
-  }
-  const labelActions = (
-    <div className="label-actions">
-      {old ? (
-        <>
-          <Button disabled={disabled || !labelChanged} onClick={() => check('label')}>
-            Save changes
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon"
-            className="danger"
-            aria-label="Delete product"
-            title="Delete product"
-            disabled={busy}
-            onClick={() => deleteProduct(data, old, write)}
-          >
-            <Trash2 size={20} />
-          </Button>
-        </>
-      ) : (
-        <>
-          <Button variant="outline" disabled={invalidLabel} onClick={() => check('trip')}>
-            Use label
-          </Button>
-          <Button disabled={disabled} onClick={() => check('new')}>
-            Save product
-          </Button>
-        </>
-      )}
-    </div>
-  )
-
-  // Keep the native dialog mounted when switching between Add methods and Full label.
-  if (!d.editing)
+  function row(key: string, label: string, control: ReactNode, unit?: string) {
+    const error = errors[key]
     return (
-      <Sheet title="Add product" close={cancelEdit}>
-        {children}
-      </Sheet>
+      <div className="field" key={key} data-invalid={error ? '' : undefined}>
+        <label>
+          <span>{label}</span>
+          {control}
+          {unit && <i aria-hidden="true">{unit}</i>}
+        </label>
+        {error && (
+          <small role="alert" id={'error-' + key}>
+            {error}
+          </small>
+        )}
+      </div>
     )
+  }
+  const state = (key: string) => ({
+    id: 'field-' + key,
+    'aria-invalid': !!errors[key],
+    'aria-describedby': errors[key] ? 'error-' + key : undefined,
+  })
+  function number(key: NumberKey, label: string, max: number, unit: string) {
+    const nutrient = nutrients.some((k) => k === key)
+    const optional = nutrient || key === 'kcal' || (key === 'grams' && counted && !draft.copiedGrams)
+    const value = p[key]
+    const shown =
+      draft.fields[key] ??
+      (typeof value === 'string'
+        ? '<' + decimalText(Number(value.slice(1)))
+        : typeof value === 'number' && (value || nutrient)
+          ? decimalText(value)
+          : '')
+    function update(text: string) {
+      const bound = nutrient && text.startsWith('<')
+      const parsed = readNumber(bound ? text.slice(1) : text, max, nutrient && !bound)
+      const invalid = draft.invalid.filter((k) => k !== key)
+      if (parsed === null && (!optional || text.trim())) invalid.push(key)
+      edit(
+        { [key]: parsed === null ? (nutrient ? null : 0) : bound ? '<' + parsed : parsed },
+        { ...draft.fields, [key]: text },
+        invalid,
+      )
+    }
+    const { copiedGrams } = draft
+    return row(
+      key,
+      label,
+      <Input
+        {...state(key)}
+        inputMode={nutrient ? 'text' : 'decimal'}
+        autoComplete="off"
+        value={shown}
+        placeholder={
+          key === 'grams' && copiedGrams ? 'Was ' + decimalText(copiedGrams) : optional ? '–' : '0'
+        }
+        aria-label={label + (unit ? ' (' + unit + ')' : '')}
+        onChange={(e) => update(e.target.value)}
+      />,
+      unit,
+    )
+  }
+  function text(key: TextKey, label: string) {
+    return row(
+      key,
+      label,
+      <Input
+        {...state(key)}
+        maxLength={key === 'notes' ? 5000 : key === 'url' ? 2048 : 500}
+        inputMode={key === 'barcode' ? 'numeric' : key === 'url' ? 'url' : 'text'}
+        autoComplete="off"
+        value={p[key]}
+        placeholder="–"
+        onChange={(e) => edit({ [key]: e.target.value })}
+      />,
+    )
+  }
+
+  const title = !base && draft.copiedGrams !== undefined ? 'Another size' : p.name || 'New product'
+  const imported = p.importedAt && isOffProduct(p.url)
   return (
-    <Sheet
-      title={children ? 'Add product' : d.copiedGrams ? 'Copy for another size' : 'Edit label'}
-      close={close}
-      footer={labelActions}
+    <Panel
+      title={title}
+      close={props.close}
+      actions={
+        saved && (
+          <Button
+            variant="secondary"
+            size="icon"
+            className="round star-toggle"
+            aria-label="Star"
+            aria-pressed={starred}
+            onClick={() => props.star(p.id, !starred)}
+          >
+            <Star />
+          </Button>
+        )
+      }
+      footer={
+        (!base || hasChanges(draft)) && (
+          <>
+            {warned === energy && (
+              <p role="alert">
+                {decimalText(p.kcal)} kcal is low for {decimalText(p.protein)} g protein. Check that both use
+                the same portion.
+              </p>
+            )}
+            <Button className="big" disabled={busy} onClick={submit}>
+              {warned === energy ? 'Save anyway' : base || p.priceCents ? 'Save' : 'Next: price'}
+            </Button>
+          </>
+        )
+      }
     >
-      {children}
-      {problem}
-      {d.warning && p.importedAt && <p role="status">{d.warning}</p>}
-      {(p.starterId === 'p19' || p.starterId === 'p20') && (
-        <small>Variable pack weight. Check this pack’s grams.</small>
-      )}
-      {p.starterId === 'p08' && <small>Source labels differ. Check the energy and salt on this pack.</small>}
-      <div
-        className="editor"
-        onFocus={({ target }) => {
-          // Reveal the input's label on backward Tab. Scrolling a native picker can dismiss it.
-          if (target instanceof HTMLInputElement)
-            target.closest('label')?.scrollIntoView({ block: 'nearest' })
-        }}
-      >
-        {codeFirst && <div className="label-core">{barcode}</div>}
-        <div className="label-core">
-          <div className="fields name-price">
-            {text('name', 'Name', 'Enter a name before saving.')}
-            {pendingCurrency ? (
-              <label>
-                <span>Currency</span>
-                <CurrencySelect onChange={changeCurrency} />
-              </label>
-            ) : (
-              priceField
+      <div className="product" ref={editor}>
+        <p className="product-category">
+          {selected?.name || (custom ? 'New category' : 'Choose a category')}
+        </p>
+        {problem}
+        {draft.warning && <p role="status">{draft.warning}</p>}
+        {(p.starterId === 'p19' || p.starterId === 'p20') && (
+          <p>Pack weights vary. Check the grams on this pack.</p>
+        )}
+        <div className="tiles">
+          <button className="tile" onClick={props.price} aria-label={'Shelf price, ' + packLabel(p, fx)}>
+            <span>Shelf price</span>
+            <b>{p.priceCents ? packLabel(p, fx) : 'Add'}</b>
+          </button>
+          <div className="tile">{number('grams', 'Pack weight', Number.MAX_SAFE_INTEGER, 'g')}</div>
+        </div>
+        <dl className="result">
+          <div>
+            <dd>{Number.isFinite(m.cost) ? money(m.cost, fx.currency) : '–'}</dd>
+            <dt>for {target} g protein</dt>
+          </div>
+          <div>
+            <dd>{Number.isFinite(m.calories) ? decimal(m.calories, 0) : '–'}</dd>
+            <dt>kcal</dt>
+          </div>
+          <div>
+            <dd>{max ? moneyFromCents(max, fx.currency) : '–'}</dd>
+            <dt>best value up to</dt>
+          </div>
+        </dl>
+        <div className="group">
+          {text('name', 'Name')}
+          <CategoryField draft={draft} categories={data.categories} set={set} error={errors.category} />
+        </div>
+        <h3>{labelUnit(p)}</h3>
+        <div className="group">
+          {counted && number('servings', 'Servings in pack', 1e6, '')}
+          {number('protein', 'Protein', highest, 'g')}
+          {number('kcal', 'Energy', highest * 10, 'kcal')}
+        </div>
+        <details ref={more}>
+          <summary>
+            More <span>Nutrition, quality, barcode</span>
+            <ChevronDown />
+          </summary>
+          <div className="group">
+            {(Object.keys(nutrientNames) as (keyof typeof nutrientNames)[]).map((key) =>
+              number(key, nutrientNames[key], highest, 'g'),
             )}
           </div>
-          <CategoryField draft={d} categories={data.categories} set={set} />
-          <div className="fields pack-fields">
-            {number('grams', 'Usable grams', Number.MAX_SAFE_INTEGER, counted && d.copiedGrams === undefined)}
-            <label>
-              <span>Weight basis</span>
-              <NativeSelect value={p.basis} onChange={(e) => edit({ basis: e.target.value })}>
-                <NativeSelectOption value="" disabled>
-                  Choose basis
-                </NativeSelectOption>
-                {['as sold', 'dry', 'drained', 'powder', 'raw', 'shelled', 'edible', 'variable weight'].map(
-                  (b) => (
-                    <NativeSelectOption key={b}>{b}</NativeSelectOption>
-                  ),
-                )}
-              </NativeSelect>
-            </label>
-          </div>
-        </div>
-        {impossibleWeight && <FieldError id="mass-error">Protein cannot exceed the pack weight.</FieldError>}
-        {sameSize && <FieldError id="size-error">Enter a different pack weight.</FieldError>}
-        {otherSize && (!other || other.id === p.id) && (
-          <div className="notice">
-            <b>Different size from the saved pack</b>
-            <button onClick={() => decide('correct')}>{choice ? '✓ ' : ''}Correct existing pack</button>
-            <small>For another size, use Add → Scan → Copy for another size.</small>
-          </div>
-        )}
-        <div className="label-facts" role="group" aria-labelledby="label-unit">
-          <small id="label-unit">{labelUnit(p)}</small>
-          <div className="label-core">
-            {counted && number('servings', 'Servings in pack', 1e6)}
-            <div className="fields">
-              {number('protein', 'Protein (g)', maxNutrient)}
-              {number('kcal', 'Energy (kcal)', maxNutrient * 10, true)}
+          <div className="group">
+            <div className="field fact">
+              <span>Protein quality</span>
+              <span>{quality(p, m.q, selected?.name)}</span>
             </div>
-            {nutrientPairs.map(([left, right]) => (
-              <div className="fields" key={left}>
-                {number(left, labels[left] + ' (g)', maxNutrient, true)}
-                {number(right, labels[right] + ' (g)', maxNutrient, true)}
-              </div>
-            ))}
-          </div>
-          <small>Leave unknowns blank. Enter limits like &lt;0.1.</small>
-        </div>
-        <div className="label-facts" role="group" aria-labelledby="quality-title">
-          <small id="quality-title">Quality estimates · {category}</small>
-          <div className="label-core">
-            {qualityPairs.map(([key, confidence]) => (
-              <div className="fields" key={key}>
-                {number(key, labels[key], qualityMax[key], true)}
-                {number(confidence, labels[confidence], qualityMax[confidence], true)}
-              </div>
-            ))}
-          </div>
-        </div>
-        <div className="label-core">
-          {!codeFirst && barcode}
-          <div className="fields">
+            {row(
+              'basis',
+              'Weight basis',
+              <NativeSelect
+                {...state('basis')}
+                aria-label="Weight basis"
+                value={p.basis}
+                onChange={(e) => edit({ basis: e.target.value })}
+              >
+                {!bases.includes(p.basis) && (
+                  <NativeSelectOption value={p.basis}>{p.basis}</NativeSelectOption>
+                )}
+                {bases.map((basis) => (
+                  <NativeSelectOption key={basis}>{basis}</NativeSelectOption>
+                ))}
+              </NativeSelect>,
+            )}
+            {text('barcode', 'Barcode')}
+            {duplicate ? (
+              <Button variant="link" className="in-group" onClick={() => props.openOther(duplicate)}>
+                Open {duplicate.name}
+              </Button>
+            ) : (
+              !counted &&
+              !p.importedAt &&
+              props.online &&
+              validGTIN(p.barcode) && (
+                <Button variant="link" className="in-group" disabled={loading} onClick={props.lookup}>
+                  {loading ? 'Looking up…' : 'Fill in from this barcode'}
+                </Button>
+              )
+            )}
             {text('brand', 'Brand')}
             {text('retailer', 'Retailer')}
+            {text('url', 'Source link')}
+            {text('notes', 'Notes')}
           </div>
-          {text('url', 'Source URL (HTTPS)', 'Enter a valid HTTPS link without credentials.')}
-          {text('notes', 'Notes')}
-        </div>
+          {!!p.priceCents && (
+            <small>
+              {moneyFromCents(p.priceCents, p.priceCurrency)} on {day(p.priceConfirmedAt)}
+            </small>
+          )}
+          {p.origins.kcal === kjOrigin && <small>Energy converted from kJ</small>}
+          {p.importedAt && (
+            <small>
+              Label from <Credit url={p.url} inline /> · {day(p.importedAt)}
+            </small>
+          )}
+          {p.url && sourceUrl(p.url) && !imported && (
+            <small>
+              <a target="_blank" rel="noreferrer" href={p.url}>
+                Open the source link
+              </a>
+            </small>
+          )}
+        </details>
+        {saved && (
+          <div className="product-actions">
+            <Button variant="ghost" onClick={props.copy}>
+              <Copy /> Copy for another size
+            </Button>
+            <Button variant="ghost" className="danger" onClick={() => props.remove(p.id)}>
+              <Trash2 /> Delete
+            </Button>
+          </div>
+        )}
       </div>
-
-      {onTrip && (
-        <div className="offer-exit">
-          <button onClick={finish}>Discard offer</button>
-        </div>
-      )}
-    </Sheet>
+    </Panel>
   )
 }

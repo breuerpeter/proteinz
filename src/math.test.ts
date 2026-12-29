@@ -2,19 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { starters } from './test-products'
 import { type Product } from './model'
 import { euros, money } from './money'
-import {
-  costChangePercent,
-  delta,
-  energyGap,
-  metrics,
-  moneyGap,
-  parsePrice,
-  percent,
-  rank,
-  relativeScore,
-  threshold,
-  verdict,
-} from './math'
+import { delta, limit, listing, metrics, rank, threshold } from './math'
 
 const weights = { price: 40, calories: 40, quality: 20 }
 const euro = (n: number) => money(n, 'EUR')
@@ -22,69 +10,25 @@ const [usual, arla, creamy, quark] = starters
 const saved = [usual, creamy, quark]
 const offer = (priceCents: number) => ({ ...arla, priceCents })
 const calculate = (p: Product, target = 25) => metrics(p, target, weights)
+const index = (p: Product, reference: Product) => (100 * calculate(p).utility) / calculate(reference).utility
 
-describe('price entry and display', () => {
-  it.each([
-    ['1', 100],
-    [' 1.10 ', 110],
-    ['1,10', 110],
-    ['1,1', 110],
-    ['19.99', 1999],
-    ['0,01', 1],
-    ['000.09', 9],
-    ['4.35', 435],
-  ] as const)('reads %s in cents', (text, cents) => {
-    expect(parsePrice(text)).toBe(cents)
-  })
-
-  it('rejects invalid, unfinished and unsafe amounts', () => {
-    for (const raw of [
-      '',
-      ' ',
-      '0',
-      '00.00',
-      '0,0',
-      '-1',
-      '+1',
-      '1,',
-      '1.',
-      '.',
-      '1.001',
-      '1,1,1',
-      '1.1,2',
-      '1e2',
-      '1 2',
-      '€1',
-      'Infinity',
-      'NaN',
-      '90071992547409.92',
-    ]) {
-      expect(parsePrice(raw), raw).toBeNull()
-    }
-  })
-
-  it('rounds half cents for display but treats sub-cent gaps as ties', () => {
-    expect(euro(1.005)).toBe('€1.01')
-    expect(euro(1.00499)).toBe('€1.00')
-    expect(moneyGap(-0.00999)).toBe('€0.00')
-    expect(moneyGap(0.01)).toBe('€0.01')
-    expect(moneyGap(0)).toBe('€0.00')
-    expect(energyGap(-0.99999)).toBe('less than 1 kcal')
-    expect(energyGap(1)).toBe('1 kcal')
-  })
+it('rounds half cents for display', () => {
+  expect(euro(1.005)).toBe('€1.01')
+  expect(euro(1.00499)).toBe('€1.00')
 })
 
 it('measures the signed change in cost for equal protein before rounding or ranking', () => {
   // €1.10 for 49.5 g protein versus €1.29 for 53 g.
-  expect(costChangePercent(offer(110), usual)).toBeCloseTo(-8.7, 1)
-  expect(costChangePercent(offer(118), usual)).toBeLessThan(0)
-  expect(costChangePercent(offer(120), usual)).toBe(0)
-  expect(costChangePercent(offer(121), usual)).toBe(0)
-  expect(costChangePercent(offer(123), usual)).toBeGreaterThan(0)
-  expect(costChangePercent(usual, usual)).toBe(0)
-  expect(costChangePercent(offer(110), quark)).toBeGreaterThan(0)
-  expect(costChangePercent(offer(0), usual)).toBeNaN()
-  expect(costChangePercent(offer(110), { ...usual, priceCurrency: 'USD' })).toBeNaN()
+  const gap = (p: Product, reference: Product) => delta(p, reference, 25).cost
+  expect(gap(offer(110), usual)).toBeCloseTo(27.5 / 49.5 - 32.25 / 53, 12)
+  expect(gap(offer(118), usual)).toBeLessThan(0)
+  expect(gap(offer(120), usual)).toBe(0)
+  expect(gap(offer(121), usual)).toBe(0)
+  expect(gap(offer(123), usual)).toBeGreaterThan(0)
+  expect(gap(usual, usual)).toBe(0)
+  expect(gap(offer(110), quark)).toBeGreaterThan(0)
+  expect(gap(offer(0), usual)).toBeNaN()
+  expect(gap(offer(110), { ...usual, priceCurrency: 'USD' })).toBeNaN()
 })
 
 describe('opening collection, unmodified starter data', () => {
@@ -92,13 +36,13 @@ describe('opening collection, unmodified starter data', () => {
     [199, '€1.01', 2, 3, '84.1'],
     [110, '€0.56', 1, 2, '106.6'],
     [99, '€0.50', 1, 1, '111.2'],
-  ] as const)('checks a %i-cent Arla offer', (price, cost, category, overall, index) => {
+  ] as const)('checks a %i-cent Arla offer', (price, cost, category, overall, score) => {
     const candidate = offer(price)
     const m = calculate(candidate)
     expect(euro(m.cost)).toBe(cost)
     expect(Math.round(m.calories)).toBe(143)
     expect(Math.round(m.foodGrams)).toBe(227)
-    expect(relativeScore(candidate, usual, weights).toFixed(1)).toBe(index)
+    expect(index(candidate, usual).toFixed(1)).toBe(score)
     const scopes = [saved.filter((p) => p.category === candidate.category), saved]
     for (const [i, peers] of scopes.entries()) {
       for (const sort of ['cost', 'calories'] as const) {
@@ -113,13 +57,11 @@ describe('opening collection, unmodified starter data', () => {
     expect(saved.map((p) => threshold(candidate, p).max)).toEqual([120, 256, 99])
   })
 
-  it('computes absolute and percentage differences before rounding', () => {
+  it('computes differences before rounding', () => {
     const d = delta(offer(110), usual, 25)
     expect(d.cost).toBeCloseTo((1.1 * 25) / 49.5 - (1.29 * 25) / 53, 12)
     expect(d.calories).toBeCloseTo(25 * (63 / 11 - 65 / 10.6), 12)
     expect(d.foodGrams).toBeCloseTo(2500 / 11 - 2500 / 10.6, 12)
-    expect(percent(d.cost, calculate(usual).cost).toFixed(1)).toBe('-8.7')
-    expect(verdict(offer(110), usual, 25).summary).toBe('€0.05 cheaper · 10 fewer kcal')
     expect(euro(calculate(quark).cost)).toBe('€0.50')
     const tiny = delta(offer(99), quark, 25).cost
     expect(tiny).toBe(0)
@@ -164,8 +106,7 @@ describe('normalization and balanced ranking', () => {
     expect(calculate(starters[23]).packProtein).toBe(39)
     expect(small.x).toBeCloseTo(45)
     expect(small.y).toBeCloseTo(1100 / 63)
-    expect(small.leucineGrams).toBeCloseTo(2.4)
-    for (const key of ['cost', 'calories', 'foodGrams', 'leucineGrams'] as const) {
+    for (const key of ['cost', 'calories', 'foodGrams'] as const) {
       expect(large[key]).toBeCloseTo(2 * small[key], 12)
     }
     for (const key of ['packProtein', 'x', 'y', 'q', 'utility'] as const) {
@@ -214,8 +155,6 @@ describe('normalization and balanced ranking', () => {
     const ids = (item: Product) => rank(saved, item, 'balanced', weights).map((r) => r.product.id)
     expect(ids(p)).toEqual([quark.id, p.id, usual.id, creamy.id])
     expect(ids({ ...p, leucineMgPerG: 1000, salt: 3, fiber: 20 })).toEqual(ids(p))
-    expect(calculate({ ...p, leucineMgPerG: null }).leucineGrams).toBeNaN()
-    expect(calculate({ ...p, leucineMgPerG: 0 }).leucineGrams).toBe(0)
   })
 
   it('computes only metrics with all required inputs', () => {
@@ -230,11 +169,15 @@ describe('normalization and balanced ranking', () => {
     expect(rank(saved, blank, 'cost', weights)).toHaveLength(3)
     expect(metrics(blank, 25, { price: 0, calories: 1, quality: 0 }).utility).toBe(m.y)
     expect(threshold(blank, usual)).toMatchObject({ max: 120, match: null, reduction: NaN })
-    expect(verdict(blank, usual, 25).summary).toBe('Enter a price · 10 fewer kcal')
+    expect(delta(blank, usual, 25).cost).toBeNaN()
+    expect(delta(blank, usual, 25).calories).toBeCloseTo(25 * (63 / 11 - 65 / 10.6), 12)
     for (const kcal of [0, -1, 1001, NaN, Infinity]) {
       expect(calculate({ ...arla, kcal }).calories).toBeNaN()
       expect(calculate({ ...arla, kcal }).cost).toBeCloseTo((1.99 * 25) / 49.5)
-      expect(verdict({ ...offer(110), kcal }, usual, 25).summary).toBe('€0.05 cheaper')
+      expect(delta({ ...offer(110), kcal }, usual, 25)).toMatchObject({
+        cost: delta(offer(110), usual, 25).cost,
+        calories: NaN,
+      })
     }
     for (const protein of [0, -1, 101, NaN, Infinity]) {
       const invalid = { ...arla, protein }
@@ -248,7 +191,7 @@ describe('normalization and balanced ranking', () => {
 })
 
 describe('parity, exact ties and competition ranking', () => {
-  it('rounds break-even down to a payable price and keeps portion verdicts independent', () => {
+  it('rounds break-even down to a payable price and keeps portion differences independent', () => {
     // Exact parity is 129 × 49.5 / 53 = 120.481… cents. At 25 g, €1.20 and €1.21 both tie.
     expect(threshold(offer(120), usual)).toMatchObject({ max: 120, match: null, reduction: 0 })
     expect(threshold(offer(121), usual)).toMatchObject({ max: 120, match: null, reduction: 1 })
@@ -263,7 +206,7 @@ describe('parity, exact ties and competition ranking', () => {
     })
   })
 
-  it('matches €1.50 for 20 g at €3.75 for 50 g, even as the one-cent verdict changes', () => {
+  it('matches €1.50 for 20 g at €3.75 for 50 g, even as the one-cent difference changes', () => {
     const bar = { ...usual, grams: 50, protein: 40, priceCents: 150 }
     const tub = { ...arla, grams: 500, protein: 10, priceCents: 374 }
     expect(threshold(tub, bar)).toEqual({ max: 375, match: 375, reduction: 0 })
@@ -286,15 +229,13 @@ describe('parity, exact ties and competition ranking', () => {
     for (const price of [119, 120, 121, 122]) {
       const item = offer(price)
       expect(delta(item, usual, 25).cost).toBe(0)
-      expect(verdict(item, usual, 25).summary).toBe('Same cost · 10 fewer kcal')
-      expect(costChangePercent(item, usual)).toBe(0)
       expect(rank([usual], item, 'cost', weights).map((row) => row.rank)).toEqual([1, 1])
     }
     const item = offer(119)
     expect(threshold(item, usual, euros).max).toBe(120)
-    expect(costChangePercent(item, usual, euros, 50)).toBeLessThan(0)
+    // 119 × 50 ÷ 49.5 − 129 × 50 ÷ 53 = −1.496 cents
+    expect(delta(item, usual, 50).cost).toBeCloseTo(-0.01496, 5)
     expect(rank([usual], item, 'cost', weights, euros, 50).map((row) => row.rank)).toEqual([1, 2])
-    expect(verdict(item, usual, 50).summary).toContain('€0.01 cheaper')
   })
 
   it('counts exact one-cent savings and ranks without chaining small differences', () => {
@@ -313,7 +254,7 @@ describe('parity, exact ties and competition ranking', () => {
     expect(delta(fullCent, first, 25).cost).toBe(0.01)
     expect(delta(first, fullCent, 25).cost).toBe(-0.01)
     expect(rank([fullCent, first], null, 'cost', weights).map((row) => row.rank)).toEqual([1, 2])
-    expect(relativeScore(first, second, weights)).toBeGreaterThan(100)
+    expect(index(first, second)).toBeGreaterThan(100)
   })
 
   it('treats equivalent decimal ratios as exact ties, sorted by ID', () => {
@@ -322,7 +263,7 @@ describe('parity, exact ties and competition ranking', () => {
     const b = { ...usual, id: 'b', protein: 12.3, grams: 10, kcal: 123 }
     const c = { ...a, id: 'c', priceCents: 130, kcal: 42 }
     expect(threshold(a, b)).toMatchObject({ max: 129, match: 129 })
-    expect(verdict(a, b, 25).summary).toBe('Same cost · Same calories')
+    expect(delta(a, b, 25)).toMatchObject({ cost: 0, calories: 0 })
     for (const sort of ['cost', 'calories', 'balanced'] as const) {
       const expected = [
         { product: a, rank: 1 },
@@ -342,27 +283,30 @@ describe('parity, exact ties and competition ranking', () => {
   })
 })
 
-describe('verdict wording and precision', () => {
+describe('cost and calorie differences', () => {
   // At this protein density, one pack supplies exactly the comparison target.
   const ref = { ...usual, grams: 100, protein: 25, kcal: 100, priceCents: 100 }
   it.each([
-    [95, 90, '€0.05 cheaper · 10 fewer kcal'],
-    [76, 138, 'Save €0.24 for 38 extra kcal'],
-    [117, 63, 'Pay €0.17 more for 37 fewer kcal'],
-    [108, 112, '€0.08 more · 12 extra kcal'],
-    [100, 100, 'Same cost · Same calories'],
-    [100, 100.999, 'Same cost · less than 1 kcal extra'],
-    [100, 101, 'Same cost · 1 extra kcal'],
-    [99, 100, '€0.01 cheaper · Same calories'],
-    [101, 100.1, '€0.01 more · less than 1 kcal extra'],
-  ] as const)('compares %i cents at %s kcal', (priceCents, kcal, expected) => {
-    expect(verdict({ ...ref, priceCents, kcal }, ref, 25).summary).toBe(expected)
+    [95, 90, -0.05, -10],
+    [76, 138, -0.24, 38],
+    [117, 63, 0.17, -37],
+    [108, 112, 0.08, 12],
+    [100, 100, 0, 0],
+    [100, 100.999, 0, 0.999],
+    [99, 100, -0.01, 0],
+    [101, 100.1, 0.01, 0.1],
+  ] as const)('compares %i cents at %s kcal', (priceCents, kcal, cost, calories) => {
+    const d = delta({ ...ref, priceCents, kcal }, ref, 25)
+    expect(d.cost).toBeCloseTo(cost, 12)
+    expect(d.calories).toBeCloseTo(calories, 12)
   })
 
   it('keeps the calorie comparison when prices are effectively tied', () => {
     const item = { ...ref, grams: 101, kcal: 100.9 }
-    expect(verdict(item, ref, 25).summary).toBe('Same cost · less than 1 kcal extra')
-    expect(verdict({ ...item, kcal: 98 }, ref, 25).summary).toBe('Same cost · 2 fewer kcal')
+    // 100 ÷ 101 = 0.99 cents less than the reference, just under one cent.
+    expect(delta(item, ref, 25).cost).toBe(0)
+    expect(delta(item, ref, 25).calories).toBeCloseTo(0.9, 12)
+    expect(delta({ ...item, kcal: 98 }, ref, 25).calories).toBeCloseTo(-2, 12)
   })
 })
 
@@ -372,10 +316,74 @@ it('suppresses invalid target-based results but retains pack and efficiency metr
     expect(m.cost).toBeNaN()
     expect(m.calories).toBeNaN()
     expect(m.foodGrams).toBeNaN()
-    expect(m.leucineGrams).toBeNaN()
     expect(m.packProtein).toBe(53)
     expect(m.x).toBeCloseTo(53 / 1.29)
-    expect(verdict(arla, usual, target).summary).toBe('Cost unavailable')
-    expect(costChangePercent(arla, usual, euros, target)).toBeNaN()
+    expect(delta(arla, usual, target)).toEqual({ cost: NaN, calories: NaN, foodGrams: NaN })
   }
+})
+
+// Limits worked out by hand in SPEC.md: reference price x own protein / reference protein, rounded down.
+describe('the most to pay for a pack', () => {
+  const [p01, , p03, p04] = starters
+  const p02 = { ...starters[1], priceCents: 110 }
+  const all = [p01, p02, p03, p04]
+  const skyr = [p01, p02, p03]
+  it.each([
+    ['p04', p04, all, 131],
+    ['p02', p02, all, 99],
+    ['p01', p01, all, 106],
+    ['p03', p03, all, 77],
+    ['p02 in Skyr', p02, skyr, 120],
+    ['p01 in Skyr', p01, skyr, 117],
+    ['p03 in Skyr', p03, skyr, 85],
+  ])('%s', (_, product, products, cents) => {
+    expect(limit(product, products)).toBe(cents)
+    // Its own price never counts, so an unpriced pack gets the same answer.
+    expect(limit({ ...product, priceCents: 0 }, products)).toBe(cents)
+  })
+  it('is absent without another priced pack', () => {
+    expect(limit(p01, [p01])).toBeUndefined()
+    expect(limit(p01, [p01, { ...p02, priceCents: 0 }])).toBeUndefined()
+  })
+})
+
+describe('the list order', () => {
+  const [p01, , p03, p04] = starters
+  const p02 = { ...starters[1], priceCents: 110 }
+  const unpriced = { ...p03, id: 'unpriced', priceCents: 0 }
+  const order = (rows: ReturnType<typeof listing>) => rows.map(({ product, leads }) => [product.id, leads])
+
+  it('puts the best first and packs without the ranked value last, in the order they were added', () => {
+    const packs = [unpriced, p03, p01, { ...unpriced, id: 'later' }, p02, p04]
+    expect(order(listing(packs, 'cost'))).toEqual([
+      [p04.id, true],
+      [p02.id, false],
+      [p01.id, false],
+      [p03.id, false],
+      ['unpriced', false],
+      ['later', false],
+    ])
+    // Calories need no price, so nothing is left for the end.
+    expect(listing(packs, 'calories')[0].product).toBe(p02)
+    expect(listing([p01, { ...p02, kcal: 0 }], 'calories').at(-1)!.product.id).toBe(p02.id)
+  })
+
+  it('marks every tied leader, and nobody when there is nothing to compare', () => {
+    // €1.19 for 49.5 g and €1.29 for 53 g differ by 0.7 cents at 25 g and by 1.5 cents at 50 g.
+    const tied = { ...p02, priceCents: 119 }
+    expect(order(listing([p01, tied], 'cost'))).toEqual([
+      [tied.id, true],
+      [p01.id, true],
+    ])
+    expect(order(listing([p01, tied], 'cost', euros, 50))).toEqual([
+      [tied.id, true],
+      [p01.id, false],
+    ])
+    expect(order(listing([p01], 'cost'))).toEqual([[p01.id, false]])
+    expect(order(listing([p01, unpriced], 'cost'))).toEqual([
+      [p01.id, false],
+      ['unpriced', false],
+    ])
+    expect(listing([], 'cost')).toEqual([])
+  })
 })

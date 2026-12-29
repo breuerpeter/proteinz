@@ -77,7 +77,7 @@ function checkLabel(label: Quality & { name: string; basis: string }) {
 }
 
 const productShape = blank()
-export function checkProduct(p: Product, temporary = false) {
+export function checkProduct(p: Product) {
   shape(p, p && Object.hasOwn(p, 'servings') ? { ...productShape, servings: 1 } : productShape)
   const counted = Object.hasOwn(p, 'servings')
   if (counted) check(range(p.servings, 1e6) && p.servings! > 0, 'Check the servings per pack.')
@@ -86,7 +86,8 @@ export function checkProduct(p: Product, temporary = false) {
   check(isCurrency(p.priceCurrency), 'Unknown price currency.')
   check(
     Number.isSafeInteger(p.priceCents) &&
-      (p.priceCents > 0 || (temporary && p.priceCents === 0)) &&
+      // Zero is a pack whose shelf price is still unknown.
+      p.priceCents >= 0 &&
       p.priceCents % priceStep(p.priceCurrency) === 0,
     'Invalid price for this currency.',
   )
@@ -122,12 +123,12 @@ export function checkProduct(p: Product, temporary = false) {
 }
 
 function backup(data: Data, exportedAt = new Date().toISOString()) {
-  return JSON.stringify({ format, schemaVersion: 2, exportedAt, ...data })
+  return JSON.stringify({ format, schemaVersion: 3, exportedAt, ...data })
 }
 
 export function validate(data: unknown): asserts data is Data {
   shape(data, template)
-  const { settings, categories, products, preferred } = data
+  const { settings, categories, products, starred } = data
   check(text(data.catalogVersion) && data.catalogVersion.trim(), 'Missing catalog version.')
   check(record(settings))
   const { currencyPending: _, ...core } = template.settings
@@ -135,21 +136,14 @@ export function validate(data: unknown): asserts data is Data {
     shape(settings, { ...core, currencyPending: false })
     check(
       typeof settings.currencyPending === 'boolean' &&
-        (!settings.currencyPending || (Array.isArray(products) && !products.length)),
+        (!settings.currencyPending || (Array.isArray(products) && products.every((p) => !p.priceCents))),
     )
   } else shape(settings, core)
   check(isCurrency(settings.currency), 'Unknown display currency.')
-  const { weights, targetGrams, sort } = settings
-  shape(weights, template.settings.weights)
+  const { targetGrams, sort } = settings
   check(range(targetGrams, maxTarget, minTarget) && Number.isInteger(targetGrams), 'Invalid protein target.')
   check(['cost', 'calories', 'balanced'].includes(sort), 'Invalid sort order.')
-  check(
-    Object.values(weights).every((w) => range(w, 100)) &&
-      weights.price + weights.calories + weights.quality > 0,
-    'Set at least one positive weight.',
-  )
-
-  check(Array.isArray(categories) && Array.isArray(products) && record(preferred))
+  check(Array.isArray(categories) && Array.isArray(products) && Array.isArray(starred))
   const categoryIds = new Set<number>()
   for (const category of categories) {
     shape(category, template.categories[0])
@@ -165,14 +159,14 @@ export function validate(data: unknown): asserts data is Data {
     'Missing starter categories.',
   )
 
-  const productCategories = new Map<string, number>()
+  const ids = new Set<string>()
   const starterIds = new Set<string>()
   const codes = new Set<string>()
   for (const p of products) {
     checkProduct(p)
     check(categoryIds.has(p.category), 'Unknown product category.')
-    check(!productCategories.has(p.id), 'Duplicate product ID.')
-    productCategories.set(p.id, p.category)
+    check(!ids.has(p.id), 'Duplicate product ID.')
+    ids.add(p.id)
     if (p.starterId !== null) {
       check(
         typeof p.starterId === 'string' &&
@@ -185,18 +179,47 @@ export function validate(data: unknown): asserts data is Data {
     if (p.barcode !== '') {
       check(text(p.barcode) && validGTIN(p.barcode), 'Invalid barcode.')
       const code = canonical(p.barcode)
-      check(!codes.has(code), 'Another saved product already has this barcode.')
+      check(!codes.has(code), 'Another product already has this barcode.')
       codes.add(code)
     }
   }
-  for (const [category, id] of Object.entries(preferred)) {
-    check(
-      productCategories.has(id) && String(productCategories.get(id)) === category,
-      'A preferred product is missing or belongs to another category.',
-    )
-  }
+  check(
+    new Set(starred).size === starred.length && starred.every((id) => ids.has(id)),
+    'A starred product is missing or listed twice.',
+  )
   // Apply the same bound on save as on import so every export can be restored.
   check(new Blob([backup(data)]).size <= maxBytes, 'The collection exceeds 6 MiB.')
+}
+
+// Earlier V2 collections could assign one of these groups to a custom category.
+function dropGroups(categories: unknown[]) {
+  const groups = ['Dairy', 'Legumes and soy', 'Whey powders', 'Meat and fish', 'Grains and pasta', 'Nuts']
+  for (const category of categories) {
+    if (!record(category) || !Object.hasOwn(category, 'group')) continue
+    check(
+      !template.categories.some((c) => c.id === category.id) &&
+        text(category.group) &&
+        groups.includes(category.group),
+      'Invalid food group.',
+    )
+    delete category.group
+  }
+}
+
+// Up to V2 a category had one favorite, and Best balance had adjustable weights.
+function starFavorites(data: Record<string, unknown>) {
+  const { preferred, products, settings } = data
+  check(record(preferred) && Array.isArray(products) && record(settings) && record(settings.weights))
+  const favorites = Object.entries(preferred)
+  check(
+    favorites.every(([category, id]) =>
+      products.some((p) => record(p) && p.id === id && String(p.category) === category),
+    ),
+    'A preferred product is missing or belongs to another category.',
+  )
+  data.starred = favorites.map(([, id]) => id)
+  delete data.preferred
+  delete settings.weights
 }
 
 // Migrate only the clone returned by IndexedDB or the parsed file in memory.
@@ -211,27 +234,17 @@ function decode(data: unknown, version: unknown): Data {
       product.priceCurrency = 'EUR'
     }
   } else {
-    check(version === 2, 'Unsupported collection version.')
+    check(version === 2 || version === 3, 'Unsupported collection version.')
     check(record(data) && Array.isArray(data.categories))
-    // Earlier V2 collections could assign one of these groups to a custom category.
-    const groups = ['Dairy', 'Legumes and soy', 'Whey powders', 'Meat and fish', 'Grains and pasta', 'Nuts']
-    for (const category of data.categories) {
-      if (!record(category) || !Object.hasOwn(category, 'group')) continue
-      check(
-        !template.categories.some((c) => c.id === category.id) &&
-          text(category.group) &&
-          groups.includes(category.group),
-        'Invalid food group.',
-      )
-      delete category.group
-    }
   }
+  if (version === 2) dropGroups(data.categories as unknown[])
+  if (version !== 3) starFavorites(data)
   validate(data)
   if (!data.categories.some((c) => c.id === other.id)) data.categories.push(other)
   return data
 }
 
-type Stored = { schemaVersion: 1 | 2; revision: number; data: unknown }
+type Stored = { schemaVersion: 1 | 2 | 3; revision: number; data: unknown }
 
 function read(row: Stored | undefined) {
   if (row === undefined) return { revision: 0, data: fresh() }
@@ -246,7 +259,7 @@ export async function load() {
 
 export class ConflictError extends Error {
   constructor() {
-    super('Saved products changed in another tab. Review them before saving again.')
+    super('Your products changed in another tab.')
   }
 }
 
@@ -259,7 +272,7 @@ export async function commit(data: Data, expected: number): Promise<number> {
     'collection',
     (current) => {
       if (read(current).revision !== expected) throw new ConflictError()
-      return { schemaVersion: 2, revision, data: snapshot }
+      return { schemaVersion: 3, revision, data: snapshot }
     },
     store,
   )

@@ -37,7 +37,6 @@ export type Product = Quality &
 export type Settings = {
   targetGrams: number
   sort: Sort
-  weights: Weights
   currency: Currency
   currencyPending?: boolean
 }
@@ -45,9 +44,11 @@ export type Data = {
   catalogVersion: string
   products: Product[]
   categories: Category[]
-  preferred: Record<string, string>
+  // A mark of personal taste. Any number of products, never part of the ranking.
+  starred: string[]
   settings: Settings
 }
+// The fixed mix behind Best balance.
 export const defaults: Weights = { price: 40, calories: 40, quality: 20 }
 export function fresh(): Data {
   const currency = suggestedCurrency()
@@ -55,11 +56,10 @@ export function fresh(): Data {
     catalogVersion: '1',
     products: [],
     categories: [...structuredClone(catalog.categories), other],
-    preferred: {},
+    starred: [],
     settings: {
       targetGrams: 25,
       sort: 'cost',
-      weights: { ...defaults },
       currency: currency ?? 'EUR',
       ...(!currency && { currencyPending: true }),
     },

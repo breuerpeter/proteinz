@@ -1,0 +1,118 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { fresh, type Data } from './model'
+import { commit, ConflictError, load, validate } from './storage'
+import { tripKey, withTrip } from './upgrade'
+
+/** One change to the newest data. Returning nothing refuses it, for example for an outdated edit. */
+export type Change = (data: Data) => Data | undefined
+export type Write = (change: Change) => Promise<boolean>
+type Stored = { data: Data; revision: number }
+type Entry = { change: Change; done: (ok: boolean) => void }
+
+/**
+ * The screen shows a change at once. Storage follows one transaction at a time, and each change is
+ * applied to the newest revision, so neither a quick tap nor another tab can undo an earlier one.
+ */
+export function useCollection() {
+  const state = useRef<{ stored?: Stored; queue: Entry[] }>({ queue: [] })
+  const [view, setView] = useState(state.current)
+  const [temporary, setTemporary] = useState(false)
+  const [error, setError] = useState('')
+  const inMemory = useRef(false)
+  const writing = useRef(false)
+
+  function update(next: Partial<typeof state.current>) {
+    state.current = { ...state.current, ...next }
+    setView(state.current)
+  }
+
+  async function store(batch: Entry[]): Promise<boolean[]> {
+    for (;;) {
+      const { data, revision } = state.current.stored!
+      let next = data
+      const accepted = batch.map(({ change }) => {
+        const result = change(next)
+        next = result ?? next
+        return !!result
+      })
+      try {
+        let updated = revision + 1
+        if (inMemory.current) validate(next)
+        else if (next !== data) updated = await commit(next, revision)
+        else updated = revision
+        // Publish the new revision and drop the finished changes together. Either alone would flicker.
+        update({ stored: { data: next, revision: updated }, queue: state.current.queue.slice(batch.length) })
+        if (accepted.some(Boolean)) setError('')
+        return accepted
+      } catch (e) {
+        let failure = (e as Error).message || 'Cannot save. Export a backup and check available storage.'
+        if (e instanceof ConflictError) {
+          try {
+            update({ stored: await load() })
+            continue
+          } catch {
+            failure = 'Could not reload your products. Try again.'
+          }
+        }
+        update({ queue: state.current.queue.slice(batch.length) })
+        setError(failure)
+        return batch.map(() => false)
+      }
+    }
+  }
+
+  async function flush() {
+    if (writing.current) return
+    writing.current = true
+    while (state.current.queue.length) {
+      const batch = state.current.queue
+      const results = await store(batch)
+      batch.forEach(({ done }, i) => done(results[i]))
+    }
+    writing.current = false
+  }
+
+  const write: Write = (change) =>
+    new Promise((done) => {
+      update({ queue: [...state.current.queue, { change, done }] })
+      void flush()
+    })
+
+  useEffect(() => {
+    async function open() {
+      try {
+        update({ stored: await load() })
+      } catch {
+        inMemory.current = true
+        setTemporary(true)
+        update({ stored: { revision: 0, data: fresh() } })
+      }
+      try {
+        const trip = localStorage.getItem(tripKey)
+        // Keep the old packs until the list has them. A failed write tries again on the next launch.
+        if (trip !== null && (await write((data) => withTrip(data, trip))) && !inMemory.current)
+          localStorage.removeItem(tripKey)
+      } catch {
+        // Local preferences are blocked, so there is no earlier trip to move.
+      }
+    }
+    void open()
+  }, [])
+
+  const data = useMemo(
+    () => view.stored && view.queue.reduce((next, { change }) => change(next) ?? next, view.stored.data),
+    [view],
+  )
+  return {
+    data,
+    /** What storage holds, without changes still being written. */
+    saved: view.stored?.data,
+    /** The same, for code that continues after a write. */
+    read: () => state.current.stored!.data,
+    busy: view.queue.length > 0,
+    temporary,
+    error,
+    setError,
+    write,
+  }
+}

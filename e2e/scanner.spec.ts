@@ -1,6 +1,6 @@
-import { activeRow, shelfInput } from './labels'
-import { test, expect, type Page } from '@playwright/test'
-import { addProduct } from './navigation'
+import { expect, test, type Page } from '@playwright/test'
+import { activeRow, addPack, fillLabel, finishPrice, openScan, rows } from './labels'
+import { button, dialog, expectReady, field } from './navigation'
 
 // Fixed black/white module patterns. The actual bundled decoder reads the pixels.
 const codes = {
@@ -51,33 +51,48 @@ async function camera(page: Page, bars: string, native = false) {
 }
 
 const trackState = (page: Page) => page.evaluate(() => Reflect.get(window, 'testTrack')?.readyState)
-const scan = (page: Page) => addProduct(page).click()
-
-for (const [code, bars] of Object.entries(codes)) {
-  test('offline fallback decodes ' + code + ' and releases camera', async ({ page, context }) => {
-    await camera(page, bars)
-    await page.goto('/')
-    await expect(page.getByTitle('Ready offline', { exact: true }).first()).toBeVisible()
-    await context.setOffline(true)
-    await page.reload()
-    expect(await trackState(page)).toBeUndefined()
-    await scan(page)
-    await expect(page.getByLabel('Protein on the label', { exact: true })).toBeVisible()
-    await expect(page.getByRole('dialog')).toContainText(code)
-    await expect(page.getByLabel('Name', { exact: true })).toHaveCount(0)
-    expect(await trackState(page)).toBe('ended')
-  })
+const openCamera = async (page: Page) => {
+  await openScan(page)
+  await expect.poll(() => trackState(page)).toBe('live')
 }
 
-test('cancel and background release the camera', async ({ page }) => {
+for (const [code, bars] of Object.entries(codes)) {
+  test(
+    'the bundled decoder reads ' + code + ' offline and releases the camera',
+    async ({ page, context }) => {
+      await camera(page, bars)
+      await page.goto('/')
+      await expectReady(page)
+      await context.setOffline(true)
+      await page.reload()
+      expect(await trackState(page)).toBeUndefined()
+      await button(page, 'Scan a pack').click()
+      await expect(dialog(page)).toHaveAccessibleName('Copy the label')
+      await expect(dialog(page)).toContainText(code)
+      await expect(page.locator('input:focus')).toHaveCount(0)
+      expect(await trackState(page)).toBe('ended')
+    },
+  )
+}
+
+test('closing, typing, the label form and the background all release the camera', async ({ page }) => {
   await camera(page, '')
   await page.goto('/')
-  await scan(page)
-  await expect.poll(() => trackState(page)).toBe('live')
-  await page.getByRole('button', { name: 'Close', exact: true }).click()
+  await openCamera(page)
+  await button(page, 'Close').click()
+  await expect(dialog(page)).toHaveCount(0)
   expect(await trackState(page)).toBe('ended')
-  await scan(page)
+  await openCamera(page)
+  await field(page, 'Name or barcode').fill('sk')
+  await expect.poll(() => trackState(page)).toBe('ended')
+  await button(page, 'Clear').click()
   await expect.poll(() => trackState(page)).toBe('live')
+  await button(page, 'No barcode? Type the label').click()
+  await expect(dialog(page)).toHaveAccessibleName('Copy the label')
+  expect(await trackState(page)).toBe('ended')
+  await button(page, 'Close').click()
+  await addPack(page, '20')
+  await openCamera(page)
   await page.evaluate(() => {
     Object.defineProperty(document, 'hidden', { value: true })
     document.dispatchEvent(new Event('visibilitychange'))
@@ -85,32 +100,7 @@ test('cancel and background release the camera', async ({ page }) => {
   await expect.poll(() => trackState(page)).toBe('ended')
 })
 
-test('switching from Add to search or manual entry releases the active camera', async ({ page }) => {
-  await camera(page, '')
-  await page.goto('/')
-  for (const name of ['Search products', 'Enter manually']) {
-    await scan(page)
-    await expect.poll(() => trackState(page)).toBe('live')
-    await page.getByRole('button', { name, exact: true }).click()
-    await expect.poll(() => trackState(page)).toBe('ended')
-    if (name === 'Enter manually') {
-      await expect(page.getByLabel('Protein on the label', { exact: true })).toBeVisible()
-      await page.getByLabel('Protein (g)', { exact: true }).fill('20')
-      await page.getByRole('button', { name: 'Use label' }).click()
-      await expect(page.getByRole('dialog')).toHaveCount(0)
-    } else {
-      await expect(page.getByRole('searchbox')).toBeVisible()
-      await page.getByRole('button', { name: 'Close', exact: true }).click()
-    }
-  }
-  // With a working camera, completing a manual label should still leave Scan as the default.
-  await scan(page)
-  await expect.poll(() => trackState(page)).toBe('live')
-})
-
-test('one unknown scan releases the camera, looks up the code once and leaves the keyboard closed', async ({
-  page,
-}) => {
+test('one unknown scan is looked up once and goes straight to the price', async ({ page }) => {
   const requests: unknown[] = []
   await page.route('**/api/off/*', (route) => {
     requests.push(route.request().postDataJSON())
@@ -128,15 +118,18 @@ test('one unknown scan releases the camera, looks up the code once and leaves th
   })
   await camera(page, '', true)
   await page.goto('/')
-  await scan(page)
-  await expect(activeRow(page).locator('.name')).toHaveText('Scanned Skyr')
-  await expect(activeRow(page).locator('.shelf')).toHaveText('No price')
+  await button(page, 'Scan a pack').click()
+  await expect(dialog(page)).toHaveAccessibleName('Scanned Skyr')
+  await expect(page.locator('.till')).toHaveText('€0.00')
   await expect(page.locator('input:focus')).toHaveCount(0)
-  expect(requests).toEqual([{ code: '96385074' }])
   expect(await trackState(page)).toBe('ended')
+  await finishPrice(page, '110')
+  await expect(activeRow(page).locator('.name')).toHaveText('Scanned Skyr')
+  await expect(activeRow(page).locator('.amount')).toHaveText('€0.56')
+  expect(requests).toEqual([{ code: '96385074' }])
 })
 
-test('permission denied leaves manual codes available and validates check digits', async ({ page }) => {
+test('without permission a typed barcode still works, and its check digit is verified', async ({ page }) => {
   await page.route('**/api/off/product', (route) => route.fulfill({ status: 404, json: {} }))
   await page.addInitScript(() => {
     navigator.mediaDevices.getUserMedia = async () => {
@@ -144,44 +137,42 @@ test('permission denied leaves manual codes available and validates check digits
     }
   })
   await page.goto('/')
-  await scan(page)
-  await expect(page.getByText(/Camera unavailable/)).toBeVisible()
-  const input = page.getByLabel('Barcode', { exact: true })
+  await openScan(page)
+  await expect(page.getByText('Camera unavailable')).toBeVisible()
+  const input = field(page, 'Name or barcode')
   await input.fill('96385075')
-  await page.getByRole('button', { name: 'Use barcode' }).click()
-  await expect(page.getByText(/Check the barcode length/)).toBeVisible()
+  await button(page, 'Use barcode').click()
+  await expect(page.getByRole('alert')).toHaveText('Check the barcode length and digits.')
+  await expect(input).toHaveAttribute('aria-invalid', 'true')
   await input.fill('96385074')
-  await page.getByRole('button', { name: 'Use barcode' }).click()
-  await expect(page.getByText(/No match\./)).toBeVisible()
-  await expect(page.getByRole('dialog')).toContainText('96385074')
-  await expect(page.getByLabel('Protein on the label', { exact: true })).toBeVisible()
+  await button(page, 'Use barcode').click()
+  await expect(dialog(page)).toHaveAccessibleName('Copy the label')
+  await expect(dialog(page)).toContainText('96385074')
 })
 
-test('rescan a saved UPC-A on an offline cold launch', async ({ page, context }) => {
-  await camera(page, codes['034000470693'])
+test('a pack scanned again after an offline cold launch opens its price and stays one product', async ({
+  page,
+  context,
+}) => {
+  const code = '034000470693'
+  await camera(page, codes[code])
   await page.goto('/')
-  await expect(page.getByTitle('Ready offline', { exact: true }).first()).toBeVisible()
+  await expectReady(page)
   await context.setOffline(true)
-  await scan(page)
-  await expect(page.getByRole('dialog')).toContainText('034000470693')
-  await page.getByRole('button', { name: 'Full label' }).click()
-  await expect(page.getByLabel('Barcode', { exact: true })).toHaveValue('034000470693')
-  await page.getByLabel('Name', { exact: true }).fill('Store Skyr')
-  await page.getByRole('combobox', { name: 'Category', exact: true }).selectOption({ label: 'Skyr' })
-  await page.getByLabel('Usable grams').fill('450')
-  await page.getByLabel('Protein (g)', { exact: true }).fill('11')
-  await page.getByLabel('Energy (kcal)').fill('63')
-  await shelfInput(page).fill('1.10')
-  await page.getByRole('button', { name: 'Save product', exact: true }).click()
-  await expect(page.getByRole('dialog')).toHaveCount(0)
-  await expect(activeRow(page).locator('.shelf')).toHaveText('€1.10')
+  await button(page, 'Scan a pack').click()
+  await expect(dialog(page)).toContainText(code)
+  await fillLabel(page, 'Per 100 g', '11', '450')
+  await button(page, 'Next: price').click()
+  await finishPrice(page, '110')
   await page.close()
   const cold = await context.newPage()
-  await camera(cold, codes['034000470693'])
+  await camera(cold, codes[code])
   await cold.goto('/')
-  await scan(cold)
-  await expect(cold.getByRole('dialog', { name: 'Add product' })).toHaveCount(0)
-  await expect(activeRow(cold).locator('.name')).toHaveText('Store Skyr')
-  await expect(activeRow(cold).locator('.shelf')).toHaveText('€1.10')
-  await expect.poll(() => trackState(cold)).toBe('ended')
+  await button(cold, 'Scan a pack').click()
+  await expect(dialog(cold)).toHaveAccessibleName('Pack 1')
+  await expect(cold.locator('.till')).toHaveText('€1.10')
+  expect(await trackState(cold)).toBe('ended')
+  await finishPrice(cold, '99')
+  await expect(rows(cold)).toHaveCount(1)
+  await expect(activeRow(cold).locator('.shelf')).toHaveText('€0.99 · 450 g')
 })

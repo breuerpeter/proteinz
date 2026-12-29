@@ -1,133 +1,195 @@
-import { activeRow, setPrice, comparison, enterPack } from './labels'
-import { positions } from './navigation'
 import { expect, test, type Page } from '@playwright/test'
-test('nutrition groups label values under a single unit heading', async ({ page }) => {
-  await comparison(page)
-  await page.getByRole('button', { name: 'Nutrition & sources' }).click()
-  const facts = page.getByRole('dialog')
-  await expect(facts.getByRole('heading', { name: /per 100 g/i })).toHaveCount(1)
-  await expect(facts.getByText('Salt', { exact: true })).toBeVisible()
-  await expect(facts.getByText(/Not listed/i)).toContainText(
-    /Fiber, Fat, Saturated fat, Carbohydrate, Sugars/i,
-  )
-  await expect(facts.getByText('Product details')).toHaveCount(0)
-  const source = facts.getByRole('link', { name: /Product source/ })
-  await expect(source).toBeVisible()
-  expect(await source.evaluate((link) => (link as HTMLElement).offsetHeight)).toBeGreaterThanOrEqual(44)
-})
+import {
+  activeRow,
+  arla,
+  collection,
+  comparison,
+  cremige,
+  dock,
+  ja,
+  limit,
+  quark,
+  row,
+  rows,
+  select,
+  setPrice,
+} from './labels'
+import { dialog, field, positions, ruler, settled } from './navigation'
 
-const click = (page: Page, name: string) => page.getByRole('button', { name, exact: true }).click()
-test('nutrition retains zero, upper bounds and entered product details', async ({ page }) => {
-  await page.goto('/')
-  await enterPack(page, 'Arla Skyr Natur', '1.10', 'Save product')
-  await click(page, 'Edit label')
-  await page.getByLabel('Salt (g)', { exact: true }).fill('<0.01')
-  await page.getByLabel('Fiber (g)', { exact: true }).fill('0')
-  await page.getByLabel('Notes', { exact: true }).fill('Sold chilled')
-  await click(page, 'Save changes')
-  await activeRow(page).click()
-  const facts = page.getByRole('dialog')
-  await expect(facts.locator('dl > div').filter({ hasText: 'Salt' })).toContainText('<0.01 g')
-  await expect(facts.locator('dl > div').filter({ hasText: 'Fiber' })).toContainText('0 g')
-  await expect(facts.getByText('Sold chilled')).toBeVisible()
-  await expect(facts.getByText('Barcode', { exact: true })).toHaveCount(0)
-  await expect(facts.getByText('Retailer', { exact: true })).toHaveCount(0)
-})
+const facts = (page: Page) => page.locator('.dock-facts')
 
-test('all packs compare against one selected row, by signed cost and calories independently', async ({
+// The table in SPEC.md, section 1. Differences use Arla as the reference.
+const oracle = [
+  {
+    name: quark,
+    pack: '€1.19 · 500 g',
+    cost: '€0.50',
+    gap: '€0.05 less',
+    all: '€1.31',
+    skyr: '',
+    kcal: 144,
+    food: 212,
+  },
+  {
+    name: arla,
+    pack: '€1.10 · 450 g',
+    cost: '€0.56',
+    gap: '',
+    all: '€0.99',
+    skyr: '€1.20',
+    kcal: 143,
+    food: 227,
+  },
+  {
+    name: ja,
+    pack: '€1.29 · 500 g',
+    cost: '€0.61',
+    gap: '€0.05 more',
+    all: '€1.06',
+    skyr: '€1.17',
+    kcal: 153,
+    food: 236,
+  },
+  {
+    name: cremige,
+    pack: '€1.99 · 400 g',
+    cost: '€1.30',
+    gap: '€0.74 more',
+    all: '€0.77',
+    skyr: '€0.85',
+    kcal: 266,
+    food: 260,
+  },
+]
+
+test('rows show one amount and its difference, and the dock shows the rest of the worked example', async ({
   page,
 }) => {
   await comparison(page)
-  const rows = page.locator('.ranked')
-  await expect(rows.locator('.name')).toHaveText([
-    'ja! Speisequark Magerstufe',
-    'Arla Skyr Natur',
-    'ja! Skyr Natur',
-    'Arla Der Cremige Natur',
-  ])
-  const quark = rows.first()
-  await expect(quark.locator('.pack-facts')).toContainText('€1.19 / 500 g pack')
-  await expect(quark.locator('.identity')).not.toContainText('protein')
-  await expect(quark.locator('.cost')).toHaveText('€0.50')
-  await expect(quark.locator('.delta')).toHaveText('−€0.05')
-  await expect(quark.locator('.kcal')).toHaveText('144 kcal')
-  await expect(quark.locator('.difference')).toHaveText('+0.9')
-  await expect(quark.locator('.portion')).toHaveText('212 g portion')
-  await expect(quark.locator('.pack')).toHaveText('Pay up to €1.31')
-  await expect(quark.locator('.difference')).toHaveAttribute('data-dir', 'more')
-  await expect(quark.locator('.delta')).toHaveAttribute('data-dir', 'less')
-  const color = (e: Element) => getComputedStyle(e).color
-  expect(await quark.locator('.delta').evaluate(color)).not.toEqual(
-    await quark.locator('.difference').evaluate(color),
-  )
-  await rows.nth(2).press('Enter')
-  await expect(rows.nth(2)).toBeFocused()
-  await expect(activeRow(page)).toHaveAttribute('aria-label', /ja! Skyr Natur/)
-  await expect(rows.nth(1).locator('.difference')).toHaveText('−10')
-  expect(await rows.nth(1).locator('.difference').evaluate(color)).toEqual(
-    await quark.locator('.delta').evaluate(color),
-  )
-  await expect(rows.nth(1).locator('.pack')).toHaveText('Pay up to €1.20')
-  await expect(page.getByRole('dialog')).toHaveCount(0)
-  await activeRow(page).press('Enter')
-  await expect(page.getByRole('dialog')).toHaveAccessibleName('Nutrition & sources')
-  await expect(page.getByRole('row')).toHaveCount(4)
-})
-
-test('the one-cent boundary affects portion gaps and rank but never changes the pack limit', async ({
-  page,
-}) => {
-  await comparison(page)
-  const arla = page.locator('.ranked').filter({ hasText: 'Arla Skyr Natur' })
-  const ja = page.locator('.ranked').filter({ hasText: 'ja! Skyr Natur' })
-  await setPrice(page, '1.19', 'Save changes')
-  await ja.click()
-  await expect(arla.locator('.delta')).toHaveText('Same')
-  await expect(arla.locator('.rank-number')).toHaveText('2')
-  await expect(ja.locator('.rank-number')).toHaveText('2')
-  const before = await positions(page)
-  const ruler = page.getByRole('slider')
-  await ruler.press('PageUp')
-  await ruler.press('PageUp')
-  await ruler.press('PageUp')
-  await expect(arla.locator('.delta')).toHaveText('−€0.02')
-  await expect(ja.locator('.rank-number')).toHaveText('3')
-  await expect(arla.locator('.pack')).toHaveText('Pay up to €1.20')
-  expect(await positions(page)).toEqual(before)
-})
-
-test('the category filter scopes the same list and sorting updates ranks with no extra controls', async ({
-  page,
-}) => {
-  await comparison(page)
-  const rows = page.locator('.ranked')
-  await click(page, 'Skyr')
-  await expect(rows).toHaveCount(3)
-  await expect(activeRow(page).locator('.rank-number')).toHaveText('1')
-  const row = rows.filter({ hasText: 'ja! Skyr Natur' })
-  await row.click()
-  const rank = page.getByLabel('Rank by')
-  for (const option of ['calories', 'balanced', 'cost']) {
-    await rank.selectOption(option)
-    await expect(rank).toHaveValue(option)
-    await expect(activeRow(page)).toContainText('ja! Skyr Natur')
-    await expect(rows).toHaveCount(3)
-    await expect(page.locator('.slab,.result-unit,.answer,.rank-pair')).toHaveCount(0)
+  await expect(rows(page).locator('.name')).toHaveText(oracle.map(({ name }) => name))
+  for (const { name, pack, cost, gap } of oracle) {
+    // Nothing else is on a row, so its whole text is the expectation.
+    await expect(row(page, name)).toHaveText(name + pack + cost + gap)
   }
-  await click(page, 'All products')
-  await expect(rows).toHaveCount(4)
+  await expect(row(page, quark)).toHaveAttribute('data-leads')
+  await expect(page.locator('[data-leads]')).toHaveCount(1)
+  for (const { name, all, kcal, food } of oracle) {
+    await select(row(page, name))
+    await expect(limit(page)).toHaveText('Best value up to ' + all)
+    await expect(facts(page)).toHaveText(`${kcal} kcal · ${food} g to eat`)
+    await expect(activeRow(page).locator('.gap')).toBeEmpty()
+  }
+  await row(page, ja).click()
+  await field(page, 'Category').selectOption({ label: 'Skyr' })
+  await expect(rows(page)).toHaveCount(3)
+  for (const { name, skyr } of oracle.slice(1)) {
+    await select(row(page, name))
+    await expect(limit(page)).toHaveText('Best value up to ' + skyr)
+  }
+  await expect(dialog(page)).toHaveCount(0)
 })
 
-test('an unknown price leave room for the rest of the comparison', async ({ page }) => {
+test('Leanest ranks and compares calories, and moves the cost to the dock', async ({ page }) => {
   await comparison(page)
-  await enterPack(page, 'Miil Magerquark')
-  await expect(activeRow(page).locator('.cost')).toHaveText('—')
-  await expect(activeRow(page).locator('.shelf')).toHaveText('No price')
+  await field(page, 'Rank by').selectOption('calories')
+  await expect(page.locator('.rank-by')).toContainText('Leanest')
+  for (const [i, text] of [
+    arla + '€1.10 · 450 g143 kcal',
+    quark + '€1.19 · 500 g144 kcal<1 kcal more',
+    ja + '€1.29 · 500 g153 kcal10 kcal more',
+    cremige + '€1.99 · 400 g266 kcal122 kcal more',
+  ].entries())
+    await expect(rows(page).nth(i)).toHaveText(text)
+  await expect(facts(page)).toHaveText('€0.56 · 227 g to eat')
+  await expect(activeRow(page)).toHaveAttribute('data-leads')
+  await page.reload()
+  await expect(field(page, 'Rank by')).toHaveValue('calories')
+})
+
+test('Best balance orders by the weighted score and still shows the cost', async ({ page }) => {
+  await comparison(page)
+  await field(page, 'Rank by').selectOption('balanced')
+  // X^0.4 × Y^0.4 × Q^0.2 gives 15.45, 14.89, 13.98 and 8.29.
+  await expect(rows(page).locator('.name')).toHaveText([quark, arla, ja, cremige])
+  await expect(activeRow(page).locator('.amount')).toHaveText('€0.56')
+  await setPrice(page, '99')
+  // €0.99 instead of €1.10 raises Arla by (1.10 ÷ 0.99)^0.4 to 15.54.
+  await expect(rows(page).locator('.name')).toHaveText([arla, quark, ja, cremige])
+})
+
+test('one cent decides ties and leaders, and never the limit or the order', async ({ page }) => {
+  await comparison(page)
+  await field(page, 'Category').selectOption({ label: 'Skyr' })
+  const [mine, other] = [row(page, arla), row(page, ja)]
+  for (const [digits, gap, leaders] of [
+    ['118', '€0.01 less', 1],
+    ['119', 'same', 2],
+    ['122', 'same', 2],
+    ['123', '€0.01 more', 1],
+    ['119', 'same', 2],
+  ] as const) {
+    await select(mine)
+    await setPrice(page, digits)
+    await expect(limit(page)).toHaveText('Best value up to €1.20')
+    await select(other)
+    await expect(mine.locator('.gap')).toHaveText(gap)
+    await expect(page.locator('[data-leads]')).toHaveCount(leaders)
+    await expect(page.locator('[data-tall]')).toHaveCount(1)
+  }
+  await settled(page)
   const before = await positions(page)
-  await page.locator('.ranked').filter({ hasText: 'Arla Skyr Natur' }).click()
-  const missing = page.locator('.ranked').filter({ hasText: 'Miil' })
-  await expect(missing.locator('.pack')).toHaveText('Pay up to €0.66')
-  await expect(missing.locator('.delta')).toHaveText('')
-  await expect(missing.locator('.difference')).toHaveText('−6')
+  for (let i = 0; i < 3; i++) await ruler(page).press('PageUp')
+  await expect(mine.locator('.gap')).toHaveText('€0.02 less')
+  await expect(page.locator('[data-leads]')).toHaveCount(1)
+  await settled(page)
   expect(await positions(page)).toEqual(before)
+  await mine.click()
+  await expect(limit(page)).toHaveText('Best value up to €1.20')
+})
+
+test('a category that excludes the selected product selects its own leader', async ({ page }) => {
+  await comparison(page)
+  await row(page, quark).click()
+  await field(page, 'Category').selectOption({ label: 'Skyr' })
+  await expect(activeRow(page).locator('.name')).toHaveText(arla)
+  await expect(activeRow(page)).toHaveAttribute('data-leads')
+  await field(page, 'Category').selectOption({ label: 'All products' })
+  await expect(rows(page)).toHaveCount(4)
+  await expect(activeRow(page).locator('.name')).toHaveText(arla)
+})
+
+test('missing prices and energy stay after the ranked packs and never become zero', async ({ page }) => {
+  await collection(page, ['p06', 'p01', 'p02'], { prices: { p02: 110, p06: 0 }, patch: { p01: { kcal: 0 } } })
+  const unpriced = rows(page).last()
+  await expect(unpriced.locator('.shelf')).toHaveText('No price · 250 g')
+  await expect(unpriced.locator('.amount')).toHaveText('–')
+  await expect(unpriced.locator('.gap')).toBeEmpty()
+  await settled(page)
+  const before = await positions(page)
+  await unpriced.click()
+  // 110 × 30 ÷ 49.5 = 66.67 cents
+  await expect(limit(page)).toHaveText('Best value up to €0.66')
+  await expect(page.locator('.gap')).toHaveText(['', '', ''])
+  await settled(page)
+  expect(await positions(page)).toEqual(before)
+  await row(page, ja).click()
+  await expect(facts(page)).toHaveText('236 g to eat')
+  await field(page, 'Rank by').selectOption('calories')
+  await expect(rows(page).last().locator('.name')).toHaveText(ja)
+  await expect(activeRow(page).locator('.amount')).toHaveText('–')
+  await expect(page.locator('.gap')).toHaveText(['', '', ''])
+})
+
+test('one product shows no ranking, difference or limit', async ({ page }) => {
+  await collection(page, ['p02'])
+  await expect(page.locator('.rank-head, [data-leads], [data-tall]')).toHaveCount(0)
+  await expect(activeRow(page).locator('.gap')).toBeEmpty()
+  await expect(limit(page)).toBeEmpty()
+  await expect(dock(page)).toContainText('227 g to eat')
+})
+
+test('products of one category need no category picker', async ({ page }) => {
+  await collection(page, ['p01', 'p02'])
+  await expect(field(page, 'Rank by')).toBeVisible()
+  await expect(field(page, 'Category')).toHaveCount(0)
 })

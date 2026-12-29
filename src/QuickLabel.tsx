@@ -1,223 +1,142 @@
-import { useEffect, useState } from 'react'
+import type { ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
-import { asPrice, readNumber, start, type Draft } from './draft'
+import { readNumber } from './draft'
 import { gramsFor, type Unit } from './label'
-import { parsePrice } from './math'
-import { other, type Settings } from './model'
-import { places, type Currency } from './money'
-import { CurrencySelect } from './Settings'
-import './quick-label.css'
+import { blank, other, type Product } from './model'
+import type { Currency } from './money'
+import { Panel } from './ui'
+
+const bases = { weight: 'Per 100 g', serving: 'Per serving', pack: 'Per pack' }
+export type Entry = { basis: keyof typeof bases; protein: string; amount: string; unit: Unit }
+export const emptyEntry: Entry = { basis: 'weight', protein: '', amount: '', unit: 'g' }
+export const typedEntry = (entry: Entry) => !!(entry.protein || entry.amount)
 
 type Props = {
+  entry: Entry
+  barcode: string
+  note?: string
   packName: string
-  capture?: Draft
-  loading: boolean
-  cancelLookup: () => void
-  settings: Settings
-  onCurrency: (value: Currency) => void
-  onAccept: (draft: Draft) => void
-  dirty: (edited: boolean) => void
+  currency: Currency
+  problem: ReactNode
+  set: (entry: Entry) => void
+  close: () => void
+  next: (p: Product) => void
 }
 
-export default function QuickLabel({
-  packName,
-  capture,
-  loading,
-  cancelLookup,
-  settings,
-  onCurrency,
-  onAccept,
-  dirty,
-}: Props) {
-  const { currency, currencyPending } = settings
-  const [basis, setBasis] = useState('Per pack')
-  const [protein, setProtein] = useState('')
-  const [quantity, setQuantity] = useState('')
-  const [unit, setUnit] = useState<Unit>('g')
-  const [price, setPrice] = useState('')
-  const edited = !!(protein || quantity || price)
-  useEffect(() => dirty(edited), [dirty, edited])
+/** Copy only what the calculation needs, in the form the label prints it. */
+export default function QuickLabel(props: Props) {
+  const { entry, barcode, note, packName, currency, problem, set, close, next } = props
+  const { basis, unit } = entry
+  const weighed = basis === 'weight'
+  const protein = readNumber(entry.protein, weighed ? 100 : 50000)
+  const amount = basis === 'pack' ? 1 : readNumber(entry.amount, weighed ? Number.MAX_SAFE_INTEGER : 1e6)
+  const grams = weighed && amount ? gramsFor(amount, unit) : 0
+  const tooHeavy = grams > Number.MAX_SAFE_INTEGER
+  const badProtein = !!entry.protein && !protein
+  const badAmount = !!entry.amount && (!amount || tooHeavy)
+  const ready = !!protein && !!amount && !tooHeavy
+  const error = badProtein
+    ? weighed
+      ? 'Enter up to 100 g protein, above zero.'
+      : 'Enter the grams of protein, above zero.'
+    : badAmount
+      ? weighed
+        ? 'Check the pack weight.'
+        : 'Check the number of servings.'
+      : ''
 
-  const perServing = basis === 'Per serving'
-  const weighed = basis === 'Per 100 g'
-  const amount = readNumber(protein, weighed ? 100 : 50000)
-  const count = perServing ? readNumber(quantity, 1e6) : 1
-  const grams = weighed ? gramsFor(readNumber(quantity, Number.MAX_SAFE_INTEGER) ?? 0, unit) : 0
-  const weightValid = !weighed || (grams > 0 && grams <= Number.MAX_SAFE_INTEGER)
-  const priceCents = !currencyPending && price ? parsePrice(price, currency) : null
-  const badProtein = !!protein && !amount
-  const badQuantity = !!quantity && (!count || !weightValid)
-  const badPrice = !!price && !priceCents
-  const valid = !badProtein && !badQuantity && !badPrice
-  const complete = valid && !!amount && !!count && weightValid
-
-  function errorMessage() {
-    if (badProtein) return weighed ? 'Enter up to 100 g, above zero.' : 'Enter a positive protein amount.'
-    if (badQuantity) return perServing ? 'Check the number of servings.' : 'Check the pack weight.'
-    if (badPrice)
-      return places(currency) ? 'Positive price · up to 2 decimals' : 'Enter a positive whole price.'
-    return ''
-  }
-
-  function finish(editing: boolean) {
-    if (!valid || (!editing && !complete)) return
-    const draft = capture ? { ...capture, p: { ...capture.p }, warning: undefined } : start()
-    draft.p.priceCurrency = currency
-    draft.p.priceCents = priceCents ?? 0
-    draft.price = priceCents ? asPrice(draft.p) : ''
-    draft.editing = editing
-    draft.changed = editing && edited
-    if (protein || quantity) {
-      // Carry the printed basis through to Edit, even before a serving count is entered.
-      draft.p = {
-        ...draft.p,
-        category: other.id,
-        basis: other.basis,
-        name: packName,
-        grams,
-        protein: amount ?? 0,
-        origins: {
-          ...(amount ? { protein: 'Edited' } : {}),
-          ...(grams ? { grams: 'Edited' } : {}),
-          ...(!weighed && count ? { servings: 'Edited' } : {}),
-        },
-        ...(weighed ? {} : { servings: count ?? 0 }),
-      }
-    }
-    onAccept(draft)
+  function finish() {
+    if (!ready) return
+    next({
+      ...blank(),
+      name: packName,
+      barcode,
+      priceCurrency: currency,
+      category: other.id,
+      basis: other.basis,
+      protein,
+      grams,
+      ...(!weighed && { servings: amount }),
+      origins: { protein: 'Edited', [weighed ? 'grams' : 'servings']: 'Edited' },
+    })
   }
 
   return (
-    <form
-      className="quick-label"
-      autoComplete="off"
-      onChangeCapture={loading ? cancelLookup : undefined}
-      onSubmit={(event) => {
-        event.preventDefault()
-        finish(false)
-      }}
-    >
-      {capture && (
-        <div className="captured-code line">
-          <div>
-            <small>Barcode {capture.p.barcode}</small>
-            <small role="status">{loading ? 'Looking up barcode…' : capture.warning}</small>
-          </div>
-          {loading && (
-            <Button
+    <Panel title="Copy the label" close={close}>
+      <form
+        className="label-form"
+        autoComplete="off"
+        onSubmit={(e) => {
+          e.preventDefault()
+          finish()
+        }}
+      >
+        {problem}
+        {barcode && (
+          <p role="status">
+            {note} The barcode {barcode} stays with this pack.
+          </p>
+        )}
+        <div className="segments" role="group" aria-label="The label shows protein">
+          {(Object.keys(bases) as Entry['basis'][]).map((key) => (
+            <button
+              key={key}
               type="button"
-              variant="link"
-              aria-label="Cancel lookup"
-              className="text-active"
-              onClick={cancelLookup}
+              aria-pressed={basis === key}
+              onClick={() => key !== basis && set({ ...entry, basis: key, amount: '' })}
             >
-              Cancel
-            </Button>
+              {bases[key]}
+            </button>
+          ))}
+        </div>
+        <div className="tiles" data-single={basis === 'pack' || undefined}>
+          <label className="tile">
+            <span>Protein, g</span>
+            <Input
+              inputMode="decimal"
+              placeholder="0"
+              value={entry.protein}
+              aria-invalid={badProtein}
+              aria-describedby={badProtein ? 'label-error' : undefined}
+              onChange={(e) => set({ ...entry, protein: e.target.value })}
+            />
+          </label>
+          {basis !== 'pack' && (
+            <div className="tile" data-unit={weighed || undefined}>
+              <label>
+                <span>{weighed ? 'Pack weight' : 'Servings in pack'}</span>
+                <Input
+                  inputMode="decimal"
+                  placeholder="0"
+                  value={entry.amount}
+                  aria-invalid={badAmount}
+                  aria-describedby={badAmount ? 'label-error' : undefined}
+                  onChange={(e) => set({ ...entry, amount: e.target.value })}
+                />
+              </label>
+              {weighed && (
+                <NativeSelect
+                  aria-label="Weight unit"
+                  value={unit}
+                  onChange={(e) => set({ ...entry, unit: e.target.value as Unit })}
+                >
+                  {['g', 'kg', 'oz', 'lb'].map((value) => (
+                    <NativeSelectOption key={value}>{value}</NativeSelectOption>
+                  ))}
+                </NativeSelect>
+              )}
+            </div>
           )}
         </div>
-      )}
-      <label>
-        Protein on the label
-        <NativeSelect
-          aria-label="Protein on the label"
-          value={basis}
-          onChange={(event) => {
-            setBasis(event.target.value)
-            setQuantity('')
-          }}
-        >
-          {['Per pack', 'Per serving', 'Per 100 g'].map((option) => (
-            <NativeSelectOption key={option}>{option}</NativeSelectOption>
-          ))}
-        </NativeSelect>
-      </label>
-      <div className={perServing ? 'fields' : undefined}>
-        <label>
-          Protein (g)
-          <Input
-            inputMode="decimal"
-            value={protein}
-            placeholder="e.g. 20"
-            aria-invalid={badProtein}
-            onChange={(event) => setProtein(event.target.value)}
-          />
-        </label>
-        {perServing && (
-          <label>
-            Servings in pack
-            <Input
-              inputMode="decimal"
-              placeholder="e.g. 2"
-              value={quantity}
-              aria-invalid={badQuantity}
-              onChange={(event) => setQuantity(event.target.value)}
-            />
-          </label>
-        )}
-      </div>
-      {weighed && (
-        <div className="fields">
-          <label>
-            Pack weight
-            <Input
-              inputMode="decimal"
-              value={quantity}
-              aria-invalid={badQuantity}
-              onChange={(event) => setQuantity(event.target.value)}
-            />
-          </label>
-          <label>
-            Weight unit
-            <NativeSelect
-              aria-label="Weight unit"
-              value={unit}
-              onChange={(event) => setUnit(event.target.value as Unit)}
-            >
-              {['g', 'kg', 'oz', 'lb'].map((value) => (
-                <NativeSelectOption key={value}>{value}</NativeSelectOption>
-              ))}
-            </NativeSelect>
-          </label>
-        </div>
-      )}
-      {currencyPending && (
-        <label>
-          Currency
-          <CurrencySelect onChange={onCurrency} />
-        </label>
-      )}
-      <div>
-        <label>
-          Shelf price{!currencyPending && ' (' + currency + ')'}
-          <Input
-            inputMode={places(currency) ? 'decimal' : 'numeric'}
-            value={price}
-            disabled={currencyPending}
-            placeholder="Optional"
-            aria-invalid={badPrice}
-            onChange={(event) => setPrice(event.target.value)}
-          />
-        </label>
-        <small className="quick-error" role={valid ? undefined : 'alert'}>
-          {errorMessage()}
+        <small id="label-error" className="form-error" role={error ? 'alert' : undefined}>
+          {error}
         </small>
-        <div className="line">
-          <Button
-            type="button"
-            variant="link"
-            className="text-active"
-            disabled={!valid}
-            onClick={() => finish(true)}
-          >
-            Full label
-          </Button>
-          <Button type="submit" className="grow" disabled={!complete}>
-            Use label
-          </Button>
-        </div>
-      </div>
-    </form>
+        <Button type="submit" className="big" disabled={!ready}>
+          Next: price
+        </Button>
+      </form>
+    </Panel>
   )
 }

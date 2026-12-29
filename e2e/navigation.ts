@@ -1,57 +1,53 @@
 import { expect, type Locator, type Page } from '@playwright/test'
+import { readFile } from 'node:fs/promises'
+import type { Data } from '../src/model'
 
-export const addProduct = (page: Page) => page.getByRole('button', { name: /^Add (first )?product$/ })
+export const button = (scope: Page | Locator, name: string) =>
+  scope.getByRole('button', { name, exact: true })
+export const field = (scope: Page | Locator, name: string) => scope.getByLabel(name, { exact: true })
+export const dialog = (page: Page) => page.getByRole('dialog')
+export const ruler = (page: Page) => page.getByRole('slider', { name: 'Grams of protein' })
 
-export async function expectEmptyFooter(page: Page) {
-  const actions = page.getByRole('navigation').getByRole('button')
-  await expect(actions).toHaveCount(1)
-  await expect(actions).toHaveAccessibleName('Add first product')
-  await expect(actions).toHaveText('Add first product')
+export async function expectFirstRun(page: Page) {
+  await expect(page.getByRole('heading', { name: 'What does your protein really cost?' })).toBeVisible()
+  await expect(button(page, 'Scan a pack')).toHaveCount(1)
+  await expect(button(page, 'Type it in')).toBeVisible()
+  await expect(page.locator('.board, .row, .dock')).toHaveCount(0)
 }
 
-export async function expectSoloFooter(page: Page) {
-  const actions = page.getByRole('navigation').getByRole('button')
-  await expect(actions).toHaveText(['Add'])
-  await expect(actions).toHaveAccessibleName('Add product')
-  await expect(page.locator('.ranked')).toHaveCount(1)
-  await expect(page.locator('.rank-list').getByRole('button', { name: 'Edit label' })).toBeVisible()
-}
-
-// A reload within 24 hours continues the same shopping trip.
-export async function startNextTrip(page: Page) {
-  await page.clock.setFixedTime(new Date(Date.now() + 25 * 60 * 60 * 1000))
-  await page.reload()
-}
-
-export async function openSearch(page: Page) {
-  await addProduct(page).click()
-  const add = page.getByRole('dialog', { name: 'Add product', exact: true })
-  await add.getByRole('button', { name: 'Search products', exact: true }).click()
-  await expect(add.getByRole('searchbox')).toBeVisible()
-}
-
-export async function discard(page: Page) {
-  await page.getByRole('button', { name: 'Edit label', exact: true }).click()
-  await page.getByRole('button', { name: 'Discard offer', exact: true }).click()
-  await expect(page.getByRole('dialog')).toHaveCount(0)
-}
-
-// Compare stable geometry by product identity, including absolute number anchors.
-// A badge can grow toward the left but cannot move the number to its right.
-export function positions(page: Page, scope: 'outer' | 'all' = 'all') {
-  const regions =
-    '.dial, .target, .target svg, .target .unit, .logotype, .gear, .protein-ruler, .scoreboard, .rank-head, .rank-list, .ranked, .rank-number, .identity, .row-title, .pack-facts, .pack, .numbers, .bill, .calories, .portion, .offer-actions, .offer-actions button'
-  const details = scope === 'all' ? ', .rank-head .picker, .rank-head .scope, .cost, .kcal' : ''
-  return page.locator(regions + details).evaluateAll((elements) =>
-    elements.map((el) => {
-      const { x, y, width, height, right } = el.getBoundingClientRect()
-      const anchor = el.matches('.cost,.kcal') ? [right, y + height / 2] : [x, y, width, height]
-      return [el.closest('.ranked')?.getAttribute('data-id'), el.classList[0], ...anchor]
-    }),
+// Compare stable geometry by product identity. Amounts and differences are anchored at their right edge,
+// so they may grow toward the name, and a name may end earlier but never start elsewhere.
+export function positions(page: Page) {
+  const fixed =
+    '.dial, .target, .target svg, .unit, .logotype, .gear, .protein-ruler, .board, .rank-head, .picker, .rank-list, .row, .box, .star, .dock, .dock-product, .dock-scan'
+  const left = '.name, .shelf'
+  const right = '.row .amount, .row .gap'
+  return page.locator([fixed, left, right].join()).evaluateAll(
+    (elements, [left, right]) => [
+      document.querySelector('.rank-list')?.scrollTop,
+      ...elements.map((el) => {
+        const box = el.getBoundingClientRect()
+        const { x, y, width, height } = box
+        const place = el.matches(left)
+          ? [x, y, height]
+          : el.matches(right)
+            ? [box.right, y]
+            : [x, y, width, height]
+        const id = el.closest('.row')?.getAttribute('data-id')
+        return [id, el.getAttribute('class'), ...place.map((n) => Math.round(n * 100) / 100)]
+      }),
+    ],
+    [left, right],
   )
 }
 
-// An element can intersect the viewport while a sticky header or footer still covers it.
+export const settled = (page: Page) =>
+  page.evaluate(async () => {
+    await document.fonts.ready
+    await Promise.allSettled(document.getAnimations().map((animation) => animation.finished))
+  })
+
+// An element can intersect the viewport while a sticky header, footer or dock still covers it.
 export async function expectUncovered(control: Locator) {
   await expect(control).toBeVisible()
   await expect
@@ -59,32 +55,54 @@ export async function expectUncovered(control: Locator) {
       () =>
         control.evaluate((el) => {
           const { left, width, top, bottom } = el.getBoundingClientRect()
-          return [top + 2, bottom - 2].every((y) =>
-            el.contains(document.elementFromPoint(left + width / 2, y)),
-          )
+          return [top + 2, bottom - 2].every((y) => {
+            const hit = document.elementFromPoint(left + width / 2, y)
+            return el.contains(hit) || !!hit?.closest('label')?.contains(el)
+          })
         }),
       { message: 'Check the exposed top and bottom edges of ' + control },
     )
     .toBe(true)
 }
 
-export async function expectSavedTarget(page: Page, grams: number) {
-  // Rendering is immediate. Check that the last transaction actually committed before ending the session.
-  await expect
-    .poll(() =>
-      page.evaluate(
-        () =>
-          new Promise<number>((resolve, reject) => {
-            const open = indexedDB.open('protein-compare')
-            open.onerror = () => reject(open.error)
-            open.onsuccess = () => {
-              const row = open.result.transaction('data').objectStore('data').get('collection')
-              open.result.close()
-              row.onerror = () => reject(row.error)
-              row.onsuccess = () => resolve(row.result.data.settings.targetGrams)
-            }
-          }),
-      ),
-    )
-    .toBe(grams)
+/** What IndexedDB holds. The screen is ahead of it while a write is pending. */
+export const stored = (page: Page) =>
+  page.evaluate(
+    () =>
+      new Promise<Data>((resolve, reject) => {
+        const open = indexedDB.open('protein-compare')
+        open.onerror = () => reject(open.error)
+        open.onsuccess = () => {
+          const row = open.result.transaction('data').objectStore('data').get('collection')
+          open.result.close()
+          row.onerror = () => reject(row.error)
+          row.onsuccess = () => resolve(row.result.data)
+        }
+      }),
+  )
+export const expectSavedTarget = (page: Page, grams: number) =>
+  expect.poll(async () => (await stored(page)).settings.targetGrams).toBe(grams)
+
+export type Backup = Data & { format: string; schemaVersion: number; exportedAt: string }
+export async function exportBackup(page: Page): Promise<Backup> {
+  await button(page, 'Settings').click()
+  const download = page.waitForEvent('download')
+  await button(page, 'Export backup').click()
+  const file = await download
+  expect(file.suggestedFilename()).toMatch(/^proteinz-\d{4}-\d{2}-\d{2}\.json$/)
+  const backup = JSON.parse(await readFile(await file.path(), 'utf8'))
+  await button(page, 'Close').click()
+  return backup
+}
+
+export const expectReady = (page: Page) => expect(page.locator('main[data-offline="ready"]')).toBeAttached()
+
+/** Any browser prompt. A deletion or a closed sheet must never show one. */
+export function prompts(page: Page) {
+  const messages: string[] = []
+  page.on('dialog', (d) => {
+    messages.push(d.message())
+    void d.dismiss()
+  })
+  return messages
 }

@@ -1,187 +1,142 @@
 import { useState, type ReactNode } from 'react'
-import { Copy, ScanBarcode, Settings, WifiOff } from 'lucide-react'
-import { exampleComparison, type Action, type Draft } from './draft'
-import { nextPackName } from './label'
-import type { Category, Data, Product } from './model'
-import { Sheet, type Write } from './ui'
-import type { RowActions } from './ActionRow'
-import Browse from './Browse'
-import ProductEditor, { copyVariant } from './ProductEditor'
+import { ScanBarcode, Settings2, WifiOff } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { useExchange } from './exchange'
+import { limit, listing, metrics } from './math'
+import { defaults, type Data, type Product, type Sort } from './model'
+import { money, moneyFromCents } from './money'
 import ProteinRuler from './ProteinRuler'
 import ProteinTarget from './ProteinTarget'
-import QuickLabel from './QuickLabel'
 import Results from './Results'
-import Scanner from './Scanner'
+import { decimal, Facts, portion } from './ui'
 import './offer.css'
 
-const addMethods = [
-  ['scan', 'Scan', 'Scan barcode'],
-  ['search', 'Search', 'Search products'],
-  ['manual', 'Manual', 'Enter manually'],
-] as const
-export type AddMode = (typeof addMethods)[number][0]
 type Props = {
-  problem: ReactNode
-  trip: Product[]
-  tripCategories: Category[]
-  capture?: Draft
-  cancelLookup: () => void
-  quickDirty: (dirty: boolean) => void
-  newLabel: (next: Draft) => void
-  replaceLabel: (match: Product) => void
-  mode?: AddMode
-  camera: (available: boolean) => void
-  switchAdd: (mode?: AddMode) => void
-  choose: (p: Product) => void
-  home: Draft
-  draft: Draft
-  target: number
-  setTarget: (update: (grams: number) => number) => void
   data: Data
-  write: Write
-  set: (d: Draft) => void
-  finish: () => void
-  cancelEdit: () => void
-  settings: () => void
-  code: (barcode: string) => void
-  submit: (action: Action) => void
-  busy: boolean
-  actions: RowActions
-  lookup: () => void
-  loading: boolean
+  selected?: Product
+  category?: number
+  returned: string[]
   online: boolean
+  /** The app shell is stored and works offline. */
+  ready: boolean
+  notices: ReactNode
+  setTarget: (update: (grams: number) => number) => void
+  open: (p: Product) => void
+  star: (id: string, on: boolean) => void
+  remove: (id: string) => void
+  sortBy: (sort: Sort) => void
+  filter: (category?: number) => void
+  scan: () => void
+  type: () => void
+  settings: () => void
+  offline: () => void
+}
+
+/** The products being compared, as chosen in the category picker. */
+export const inView = (products: Product[], category?: number) =>
+  category === undefined ? products : products.filter((p) => p.category === category)
+
+type DockProps = Pick<Props, 'data' | 'category' | 'open' | 'scan'> & { p: Product; target: number }
+function Dock({ p, data, target, category, open, scan }: DockProps) {
+  const fx = useExchange()
+  const m = metrics(p, target, defaults, fx)
+  const max = limit(p, inView(data.products, category), fx)
+  const facts = [
+    data.settings.sort === 'calories'
+      ? Number.isFinite(m.cost)
+        ? money(m.cost, fx.currency)
+        : ''
+      : Number.isFinite(m.calories)
+        ? decimal(m.calories, 0) + ' kcal'
+        : '',
+    portion(m.foodGrams, target / m.packProtein),
+  ]
+  const most = max ? moneyFromCents(max, fx.currency) : ''
+  const wide = most.length > 8
+  return (
+    <nav className="dock" aria-label="Selected product">
+      <button className="dock-product" aria-haspopup="dialog" onClick={() => open(p)}>
+        <strong>{p.name}</strong>
+        <span className="dock-facts facts">
+          <Facts parts={facts.filter(Boolean)} />
+        </span>
+        <span className="dock-limit" data-wide={wide || undefined}>
+          {max ? (wide ? 'Best up to ' : 'Best value up to ') + most : p.priceCents ? '' : 'Add its price'}
+        </span>
+      </button>
+      <button className="dock-scan" aria-label="Scan a pack" aria-haspopup="dialog" onClick={scan}>
+        <ScanBarcode size={30} />
+      </button>
+    </nav>
+  )
 }
 
 export default function Offer(props: Props) {
-  const { home, draft, trip, data, write, mode, switchAdd, choose, online, code, set, problem, busy } = props
-  const [offlineInfo, setOfflineInfo] = useState(false)
+  const { data, selected, category, online, notices } = props
+  const fx = useExchange()
   const [preview, setPreview] = useState<number>()
-  const target = preview ?? props.target
-  const { p, example, base } = home
-  const snapshot = example
-    ? exampleComparison(data)
-    : {
-        ...data,
-        products: [...data.products, ...trip],
-        categories: [...data.categories, ...props.tripCategories],
-      }
-  const methods = mode && (
-    <div className="segments" role="group" aria-label="Add method">
-      {addMethods.map(([id, text, label]) => (
-        <button key={id} aria-pressed={mode === id} aria-label={label} onClick={() => switchAdd(id)}>
-          {text}
-        </button>
-      ))}
-    </div>
-  )
+  const target = preview ?? data.settings.targetGrams
+  const { sort } = data.settings
   return (
-    <>
-      {!draft.editing && problem}
-      <div className="offer-body">
-        <header className="dial">
-          {!online && (
-            <button
-              className="offline-info"
-              aria-haspopup="dialog"
-              aria-label="Offline"
-              title="Offline"
-              onClick={() => setOfflineInfo(true)}
-            >
-              <WifiOff size={20} />
-            </button>
-          )}
-          <button className="gear" aria-label="Settings" title="Settings" onClick={props.settings}>
-            <Settings size={20} />
-          </button>
-          <ProteinTarget grams={target} />
-          <ProteinRuler target={target} preview={setPreview} commit={props.setTarget} />
-        </header>
-        <Results
-          p={p}
-          data={{ ...snapshot, settings: { ...data.settings, targetGrams: target } }}
-          choose={choose}
-          trip={trip}
-          example={!!example}
-          actions={props.actions}
-          problem={problem}
-          busy={busy}
-          sortBy={(sort) => void write({ ...data, settings: { ...data.settings, sort } })}
-        />
-        <nav className="offer-actions" aria-label="Product actions">
+    <main
+      className="offer"
+      data-first={selected ? undefined : ''}
+      data-offline={props.ready ? 'ready' : undefined}
+    >
+      <header className="dial">
+        {!online && (
           <button
-            className="scan-offer"
-            aria-label={example ? 'Add first product' : 'Add product'}
-            onClick={() => switchAdd('scan')}
+            className="offline-info"
+            aria-haspopup="dialog"
+            aria-label="Offline"
+            onClick={props.offline}
           >
-            <ScanBarcode size={19} /> {example ? 'Add first product' : 'Add'}
+            <WifiOff size={20} />
           </button>
-        </nav>
-      </div>
-      {(draft.editing || mode) && (
-        <ProductEditor
-          draft={draft}
-          trip={trip}
-          data={data}
-          set={set}
-          write={write}
-          busy={busy}
-          problem={problem}
-          loading={props.loading}
-          lookup={props.lookup}
-          online={online}
-          replaceLabel={props.replaceLabel}
-          submit={props.submit}
-          finish={props.finish}
-          cancelEdit={draft.editing ? props.cancelEdit : () => switchAdd()}
-        >
-          {draft.editing ? (
-            methods
-          ) : (
-            <div className="add-panel">
-              {methods}
-              {mode === 'scan' && (
-                <>
-                  <div className="product-picker">
-                    <Scanner onCamera={props.camera} onClose={() => switchAdd()} onCode={code} />
-                  </div>
-                  {base && !!base.grams && (
-                    <div className="capture-options">
-                      <button className="link" onClick={() => set(copyVariant(home))}>
-                        <Copy size={16} /> Copy for another size
-                      </button>
-                    </div>
-                  )}
-                </>
-              )}
-              {mode === 'manual' && (
-                <QuickLabel
-                  packName={nextPackName([...data.products, ...trip])}
-                  capture={props.capture}
-                  loading={props.loading}
-                  cancelLookup={props.cancelLookup}
-                  settings={data.settings}
-                  dirty={props.quickDirty}
-                  onAccept={props.newLabel}
-                  onCurrency={(currency) =>
-                    void write({ ...data, settings: { ...data.settings, currency, currencyPending: false } })
-                  }
-                />
-              )}
-              {mode === 'search' && (
-                <Browse data={data} trip={trip} online={online} choose={choose} code={code} />
-              )}
-            </div>
-          )}
-        </ProductEditor>
+        )}
+        <button className="gear" aria-label="Settings" aria-haspopup="dialog" onClick={props.settings}>
+          <Settings2 size={22} />
+        </button>
+        <ProteinTarget grams={target} />
+        <ProteinRuler target={target} preview={setPreview} commit={props.setTarget} />
+        {!selected && (
+          <div className="hello">
+            <h2>What does your protein really cost?</h2>
+            <Button className="big lime" onClick={props.scan}>
+              <ScanBarcode /> Scan a pack
+            </Button>
+            <Button variant="link" className="plain" onClick={props.type}>
+              Type it in
+            </Button>
+          </div>
+        )}
+      </header>
+      {selected && (
+        <div className="board">
+          <Results
+            data={data}
+            target={target}
+            rows={listing(inView(data.products, category), sort, fx, target)}
+            selected={selected}
+            category={category}
+            returned={props.returned}
+            open={props.open}
+            star={props.star}
+            remove={props.remove}
+            sortBy={props.sortBy}
+            filter={props.filter}
+          />
+          <Dock
+            p={selected}
+            data={data}
+            target={target}
+            category={category}
+            open={props.open}
+            scan={props.scan}
+          />
+        </div>
       )}
-      {offlineInfo && (
-        <Sheet title="Offline" close={() => setOfflineInfo(false)}>
-          <p>
-            Compare saved products, scan known barcodes or enter labels manually. Online lookup needs a
-            connection.
-          </p>
-        </Sheet>
-      )}
-    </>
+      <div className="notices">{notices}</div>
+    </main>
   )
 }

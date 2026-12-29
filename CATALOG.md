@@ -1,6 +1,6 @@
 # Category estimates and historical labels
 
-The app ships [category estimates](src/catalog.json) and a fictional two-pack [example](src/draft.ts). Category assumptions are editable estimates. A retailer listing does not establish DIAAS, leucine or confidence. Labels without a reliable category can use **Other**, which carries no estimates.
+The app ships [category estimates](src/catalog.json) and no products. Category assumptions are editable estimates. A retailer listing does not establish DIAAS, leucine or confidence. Labels without a reliable category can use **Other**, which carries no estimates.
 
 The following review documents the [historical fixtures](e2e/fixtures/catalog.json) used in regression tests. These products and prices are absent from the shopping interface. Keep their identifiers stable for saved records and older backups. There is no live retailer catalog to maintain.
 

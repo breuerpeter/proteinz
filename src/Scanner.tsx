@@ -1,7 +1,4 @@
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
-import { ArrowRight, Barcode } from 'lucide-react'
 import { validGTIN } from './gtin'
 
 type Detector = { detect(video: HTMLVideoElement): Promise<{ rawValue: string }[]> }
@@ -25,31 +22,21 @@ async function localReader() {
   return new BrowserMultiFormatOneDReader(new Map([[DecodeHintType.POSSIBLE_FORMATS, formats]]))
 }
 
-type Props = { onCamera(available: boolean): void; onCode(code: string): void; onClose(): void }
+type Props = { onCode: (code: string) => void; onUnavailable: () => void }
 
-export default function Scanner({ onCode, onClose, onCamera }: Props) {
+/** The camera preview. It stops on unmount and in the background, and starts again on return. */
+export default function Scanner({ onCode, onUnavailable }: Props) {
   const video = useRef<HTMLVideoElement>(null)
-  const [code, setCode] = useState('')
-  const [error, setError] = useState(false)
-  const [unavailable, setUnavailable] = useState(false)
-  const stop = useRef(() => {})
-  const finished = useRef(false)
-
-  function finish(value?: string) {
-    if (finished.current) return
-    if (value !== undefined && !validGTIN(value)) {
-      setError(true)
-      return
-    }
-    finished.current = true
-    stop.current()
-    if (value === undefined) onClose()
-    else onCode(value)
-  }
-
-  const camera = useEffectEvent(onCamera)
-  const scanned = useEffectEvent(finish)
+  const [visible, setVisible] = useState(!document.hidden)
+  const scanned = useEffectEvent(onCode)
+  const failed = useEffectEvent(onUnavailable)
   useEffect(() => {
+    const update = () => setVisible(!document.hidden)
+    document.addEventListener('visibilitychange', update)
+    return () => document.removeEventListener('visibilitychange', update)
+  }, [])
+  useEffect(() => {
+    if (!visible) return
     const screen = video.current!
     let stream: MediaStream | undefined
     let cancelled = false
@@ -60,16 +47,8 @@ export default function Scanner({ onCode, onClose, onCamera }: Props) {
       stream?.getTracks().forEach((track) => track.stop())
       screen.srcObject = null
     }
-    stop.current = teardown
-    function background() {
-      if (document.hidden) scanned()
-    }
-    function close() {
-      scanned()
-    }
-
     async function run() {
-      if (cancelled || document.hidden) return
+      if (cancelled) return
       stream = await navigator.mediaDevices.getUserMedia({
         audio: false,
         video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 } },
@@ -79,7 +58,6 @@ export default function Scanner({ onCode, onClose, onCamera }: Props) {
       screen.srcObject = stream
       await screen.play()
       if (cancelled) return
-      camera(true)
       let detector = await nativeDetector().catch(() => undefined)
       let reader: Awaited<ReturnType<typeof localReader>> | undefined
       async function frame() {
@@ -101,7 +79,10 @@ export default function Scanner({ onCode, onClose, onCamera }: Props) {
           }
         }
         if (cancelled) return
-        if (result && validGTIN(result)) return scanned(result)
+        if (result && validGTIN(result)) {
+          teardown()
+          return scanned(result)
+        }
         timer = window.setTimeout(() => frame().catch(fail), 160)
       }
       await frame()
@@ -110,62 +91,15 @@ export default function Scanner({ onCode, onClose, onCamera }: Props) {
     function fail() {
       if (cancelled) return
       teardown()
-      camera(false)
-      setUnavailable(true)
+      failed()
     }
-    document.addEventListener('visibilitychange', background)
-    window.addEventListener('pagehide', close)
-    window.addEventListener('popstate', close)
+    window.addEventListener('pagehide', teardown)
     void Promise.resolve().then(run).catch(fail)
     return () => {
       teardown()
-      document.removeEventListener('visibilitychange', background)
-      window.removeEventListener('pagehide', close)
-      window.removeEventListener('popstate', close)
+      window.removeEventListener('pagehide', teardown)
     }
-  }, [])
+  }, [visible])
 
-  return (
-    <form
-      onSubmit={(event) => {
-        event.preventDefault()
-        finish(code.trim())
-      }}
-    >
-      {!unavailable && (
-        <video
-          ref={video}
-          playsInline
-          muted
-          autoPlay
-          aria-label="Camera preview"
-          style={{ width: '100%', maxHeight: '35dvh', borderRadius: 12, background: '#131e1f' }}
-        />
-      )}
-      {unavailable && (
-        <p className="camera-status" role="status">
-          Camera unavailable
-        </p>
-      )}
-      <div className="search code-entry">
-        <Barcode size={20} aria-hidden="true" />
-        <Input
-          aria-label="Barcode"
-          inputMode="numeric"
-          autoComplete="off"
-          placeholder="Barcode"
-          value={code}
-          onChange={(event) => {
-            setCode(event.target.value)
-            setError(false)
-          }}
-          aria-invalid={error}
-        />
-        <Button type="submit" size="icon" aria-label="Use barcode" disabled={!code.trim()}>
-          <ArrowRight />
-        </Button>
-      </div>
-      {error && <p role="alert">Check the barcode length and digits.</p>}
-    </form>
-  )
+  return <video ref={video} playsInline muted autoPlay aria-label="Camera preview" />
 }

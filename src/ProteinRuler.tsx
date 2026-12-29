@@ -1,4 +1,4 @@
-import { useRef, type PointerEvent } from 'react'
+import { useRef, useState, type PointerEvent } from 'react'
 import { minTarget, maxTarget, moveTarget, tickOffset, tickPercent } from './ruler'
 import './protein-ruler.css'
 
@@ -32,10 +32,16 @@ export default function ProteinRuler({
   commit: (update: (grams: number) => number) => void
 }) {
   const drag = useRef<Gesture | null>(null)
+  // The part of a tick the finger has moved past the previewed amount. It keeps the scale under the finger.
+  const [rest, setRest] = useState<number>()
+  function finish() {
+    drag.current = null
+    setRest(undefined)
+    preview()
+  }
   function cancel(e: PointerEvent<HTMLDivElement>) {
     if (drag.current?.id !== e.pointerId) return
-    drag.current = null
-    preview()
+    finish()
   }
   function pointer(e: PointerEvent<HTMLDivElement>) {
     const g = drag.current
@@ -50,10 +56,13 @@ export default function ProteinRuler({
     const delta = g.moved ? ticks : tickOffset(e.clientX - g.center, g.width)
     const next = moveTarget(g.start, delta)
     if (release) {
-      drag.current = null
-      preview()
+      finish()
       commit(() => next)
-    } else preview(next)
+    } else {
+      const exact = g.start + (dx * 100) / (g.width * tickPercent)
+      setRest(Math.max(minTarget, Math.min(maxTarget, exact)) - next)
+      preview(next)
+    }
   }
   return (
     <div
@@ -93,7 +102,12 @@ export default function ProteinRuler({
       onPointerCancel={cancel}
       onLostPointerCapture={cancel}
     >
-      <div className="ruler-ticks" aria-hidden="true">
+      <div
+        className="ruler-ticks"
+        aria-hidden="true"
+        data-dragging={rest === undefined ? undefined : ''}
+        style={{ transform: `translateX(${-(rest ?? 0) * tickPercent}%)` }}
+      >
         {offsets.map((offset) => {
           const value = target + offset
           if (value < minTarget || value > maxTarget) return null
@@ -101,7 +115,7 @@ export default function ProteinRuler({
           const distance = Math.abs(offset)
           return (
             <i
-              key={offset}
+              key={value}
               style={{ left: 50 + offset * tickPercent + '%', opacity: Math.min(1, (14 - distance) / 4) }}
               className={major ? 'major' : ''}
             >
