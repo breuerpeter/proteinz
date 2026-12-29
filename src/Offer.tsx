@@ -5,8 +5,7 @@ import { useExchange } from './exchange'
 import { limit, listing, metrics } from './math'
 import { defaults, type Data, type Product, type Sort } from './model'
 import { money, moneyFromCents } from './money'
-import ProteinRuler from './ProteinRuler'
-import ProteinTarget from './ProteinTarget'
+import ProteinWheel from './ProteinWheel'
 import Results from './Results'
 import { decimal, Facts, portion } from './ui'
 import './offer.css'
@@ -97,8 +96,7 @@ export default function Offer(props: Props) {
         <button className="gear" aria-label="Settings" aria-haspopup="dialog" onClick={props.settings}>
           <Settings2 size={22} />
         </button>
-        <ProteinTarget grams={target} />
-        <ProteinRuler target={target} preview={setPreview} commit={props.setTarget} />
+        <ProteinWheel target={target} first={!selected} preview={setPreview} commit={props.setTarget} />
         {!selected && (
           <div className="hello">
             <h2>What does your protein really cost?</h2>

@@ -23,7 +23,7 @@ Use the [product decisions](DECISIONS.md) to review trade-offs and the [specific
 - [Home](src/Offer.tsx) keeps the stage, the list and the dock beneath one sheet. Scan, the label form, the [keypad](src/Keypad.tsx) and the product sheet replace each other in that sheet.
 - [The list](src/Results.tsx) shows every product in view with its one ranked amount. [Row swipes](SPEC.md#row-actions) act on the swiped ID, which can differ from the selected one. The last selected product ID is a local preference outside the collection.
 - [The upgrade](src/upgrade.ts) moves packs from an unexpired trip of an earlier version into the list once. It removes the old localStorage entry only after IndexedDB has the packs.
-- A [ruler drag](src/ProteinRuler.tsx) updates the displayed target for all rows. Releasing commits one choice. Key repeats, stars and deletions can outpace IndexedDB, so writes run one after another and each one changes the latest stored data. A failed write restores the committed state.
+- Turning the [wheel](src/ProteinWheel.tsx) updates the displayed target for all rows. Releasing commits one choice. Key repeats, stars and deletions can outpace IndexedDB, so writes run one after another and each one changes the latest stored data. A failed write restores the committed state.
 - [The product sheet](src/ProductEditor.tsx) shows and edits a product. Only a new or changed price or currency sets its date. Preserve the exact original for a label-only edit.
 - `src/math.ts` uses exact decimal ratios and BigInt cross-products. For target T and pack protein A, cost is price × T / A. Use the same printed unit for energy and protein. Multiply pack, serving or 100 g values by the corresponding count. Omit comparisons requiring unknown inputs. A difference smaller than one display-currency increment for T is a cost tie. Compare each product with the true leader when marking ties. Use the separate [break-even calculation](SPEC.md#break-even-pack-price) for the read-only pack limit. It depends only on protein per pack and the converted price of the cheapest other pack in view.
 - Best balance orders by the weighted geometric mean of protein per unit of display currency, protein per 100 kcal and (DIAAS / 100) raised to confidence / 100. The weights are fixed at 40/40/20. Missing quality contributes 1. Ties use relative tolerance 10⁻¹² of the larger utility. Leucine and optional nutrients are informational. The target is a unit of comparison.
@@ -71,7 +71,7 @@ Repeat a manual 20 g pack as 10 g × 2 servings and 40 g per 100 g × 0.05 kg. A
 
 ### International checks
 
-- Start clean profiles with de-CH, fr-CA, en-NZ and ja-JP. Expect CHF, CAD, NZD and JPY. In French Canada type 3.5 and expect a comma in the displayed amount. With en or es-AR, keep the ruler usable and require a supported currency before the first price.
+- Start clean profiles with de-CH, fr-CA, en-NZ and ja-JP. Expect CHF, CAD, NZD and JPY. In French Canada type 3.5 and expect a comma in the displayed amount. With en or es-AR, keep the wheel usable and require a supported currency before the first price.
 - In USD with EUR 1 = USD 1.25, check that €1.10 displays as $1.38. Open the product and **More** to verify the original price and its date. Change only the name and check the exact original survives. Disconnect before switching to an uncached currency. Verify dependent costs are unavailable and calories still compare. Reconnect for recovery.
 - Verify whole yen and large rupiah amounts and long currency codes on a narrow phone. Check that full amounts remain available in the product sheet.
 
@@ -92,8 +92,8 @@ Star p01. The [browser fixture](e2e/labels.ts) also exercises loading an existin
 ## Vernier UI checks
 
 1. Build, run `npm run e2e -- e2e/vernier.spec.ts e2e/vernier-results.spec.ts e2e/row-actions.spec.ts e2e/visual.spec.ts` and inspect the screenshots. Check 320, 390, 430, 768 and 1440 CSS px, light and dark. Confirm a fixed pointer, unobscured Settings gear and legible selected and leading rows. Use [the worked example](SPEC.md#comparing-several-products) as the numeric reference.
-2. With the four products visible, tap a graduation and drag ten ticks each way. Use Home, End, arrows and Page keys. Cancel a drag. Expect 1–100 g in whole steps, no shelf price or limit change and no persisted change on cancellation. Reload after a successful change. The target must survive.
-   At 320 px offline, set 22 g. The digits, **g** and wordmark should share a baseline and the accessibility tree should show one heading named “22 g protein”. Switch between 1 and 100 g. The **g** and wordmark should stay in place, clear of both corner buttons.
+2. With the four products visible, tap a mark and drag 150 px, which is ten grams, each way. Flick, and touch the wheel while it rolls. Use Home, End, arrows and Page keys. Cancel a drag. Expect 1–100 g in whole steps, no shelf price or limit change and no persisted change on cancellation. Reload after a successful change. The target must survive.
+   At 320 px offline, set 22 g. The digits and **g** should share a baseline, with the wordmark centered below and the scale on both sides. The accessibility tree should show one heading named “22 g protein”. Switch between 1 and 100 g. The wordmark should stay in place and the amount centered, clear of both corner buttons.
 3. Switch references repeatedly. Check that **less** and **more** swap, calorie and cost directions are independent, and row boxes, numeric right edges, scroll offset and the dock stay fixed. Filter to Skyr and change the sort. The dock limit follows the category.
 4. Set p02 to €1.19 and p01 to €1.29 in Skyr. Select p01. At 25 g expect **same** on p02, both rows lime and only the first one taller. At 50 g expect a saving with every row in the same place. The limit on p02 stays €1.20. Check missing energy, unpriced rows, large conversions, long names and equal products.
 5. On touch, open a product and tap its price. Type an amount, close and reopen. Expect the original. Repeat and finish. Copy for another size and expect a blank barcode and price and a required weight. The keyboard stays closed until an input is tapped.
@@ -104,7 +104,7 @@ Star p01. The [browser fixture](e2e/labels.ts) also exercises loading an existin
 Use the [fixture](#saved-collection-fixture) with p02 selected and p01 starred.
 
 1. Swipe p01 right. Its star rolls out. Swipe right again. It rolls in from the left and settles with the same tilt. p02 stays selected throughout. Star all four products, including two in one category.
-2. Swipe right by less than 76 px, scroll diagonally, cancel a swipe and drag the ruler. Expect no change and no new selection.
+2. Swipe right by less than 76 px, scroll diagonally, cancel a swipe and turn the wheel. Expect no change and no new selection.
 3. Swipe p01 left. It disappears with **Undo** and no browser prompt. Undo restores its star. Delete p01 and p03 in a row, then undo once. Both return.
 4. Delete the selected p02. The leader becomes selected. Undo restores p02 and its selection.
 5. Select a starred row between two starred rows. Its whole star turns a deeper shade, tips included. No tip of a neighboring star shows inside the highlight. Check light, dark and 320 px.

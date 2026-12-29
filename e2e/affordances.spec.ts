@@ -16,7 +16,7 @@ import {
   rows,
   select,
 } from './labels'
-import { button, dialog, field, ruler, settled } from './navigation'
+import { button, dialog, field, wheel, settled } from './navigation'
 
 test('the keyboard reaches everything on the first screen in reading order', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 680 })
@@ -26,7 +26,7 @@ test('the keyboard reaches everything on the first screen in reading order', asy
   expect(await list.evaluate((el) => el.scrollWidth)).toBeLessThanOrEqual(320)
   await button(page, 'Settings').focus()
   const stops = [
-    ruler(page),
+    wheel(page),
     field(page, 'Rank by'),
     field(page, 'Category'),
     ...(await list.getByRole('button').all()),

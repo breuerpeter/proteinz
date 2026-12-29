@@ -1,4 +1,4 @@
-import { minTarget, maxTarget } from './ruler'
+import { minTarget, maxTarget } from './wheel'
 import { createStore, get, update } from 'idb-keyval'
 import { canonical, validGTIN } from './gtin'
 import { isCurrency, priceStep } from './money'

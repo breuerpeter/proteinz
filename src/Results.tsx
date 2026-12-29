@@ -29,7 +29,7 @@ const missing = '–'
 // The dock covers the end of the list, so a row behind it is out of sight.
 const dock = 124
 
-// Animate only rows that changed place. Selecting a product or moving the ruler moves nothing.
+// Animate only rows that changed place. Selecting a product or turning the wheel moves nothing.
 function useMotion(list: React.RefObject<HTMLElement | null>, returned: string[]) {
   const before = useRef<Map<string, number>>(undefined)
   const timer = useRef(0)

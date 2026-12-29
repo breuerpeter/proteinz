@@ -14,7 +14,7 @@ import {
   select,
   setPrice,
 } from './labels'
-import { dialog, field, positions, ruler, settled } from './navigation'
+import { dialog, field, positions, wheel, settled } from './navigation'
 
 const facts = (page: Page) => page.locator('.dock-facts')
 
@@ -138,7 +138,7 @@ test('one cent decides ties and leaders, and never the limit or the order', asyn
   }
   await settled(page)
   const before = await positions(page)
-  for (let i = 0; i < 3; i++) await ruler(page).press('PageUp')
+  for (let i = 0; i < 3; i++) await wheel(page).press('PageUp')
   await expect(mine.locator('.gap')).toHaveText('€0.02 less')
   await expect(page.locator('[data-leads]')).toHaveCount(1)
   await settled(page)

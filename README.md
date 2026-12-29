@@ -1,6 +1,6 @@
 # proteinz
 
-[Open proteinz](https://protei.nz/) to compare grocery prices, portions and calories for the same amount of protein. Scan a pack, type its shelf price and see at once whether it is the cheapest protein on your list. Drag the ruler to change grams of protein.
+[Open proteinz](https://protei.nz/) to compare grocery prices, portions and calories for the same amount of protein. Scan a pack, type its shelf price and see at once whether it is the cheapest protein on your list. Turn the wheel to change grams of protein.
 
 **Best value up to** is the most you could pay for a pack before another one on your list is the better buy. Tap a product to compare the others with it. Tap it again for its label, price and nutrition.
 

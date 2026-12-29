@@ -19,7 +19,9 @@ export function pose(id: string) {
   let hash = 7
   for (const char of id) hash = (hash * 31 + char.charCodeAt(0)) >>> 0
   const [tilt, shift] = poses[hash % poses.length]
-  return { '--tilt': tilt + 'rad', '--shift': shift + 'px' } as CSSProperties
+  // An upright star is taller above its center than below. Tilting evens that out.
+  const drop = 4 - Math.abs(tilt) * 13
+  return { '--tilt': tilt + 'rad', '--shift': shift + 'px', '--drop': drop + 'px' } as CSSProperties
 }
 
 type Props = {

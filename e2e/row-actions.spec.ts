@@ -15,7 +15,7 @@ import {
   rows,
   select,
 } from './labels'
-import { button, dialog, expectFirstRun, positions, prompts, ruler, settled, stored } from './navigation'
+import { button, dialog, expectFirstRun, positions, prompts, wheel, settled, stored } from './navigation'
 
 const names = (page: Page) => rows(page).locator('.name')
 const order = [quark, arla, ja, cremige]
@@ -56,8 +56,8 @@ test('a drag short of the threshold, a diagonal one and a canceled one change no
   await expect(target).toHaveAttribute('data-armed')
   await page.locator('.rank-list').dispatchEvent('pointercancel', { pointerId: 1 })
   await page.mouse.up()
-  await drag(ruler(page), 60)
-  await ruler(page).press('PageDown')
+  await drag(wheel(page), 60)
+  await wheel(page).press('PageDown')
   await expect(starred(page).locator('.name')).toHaveText([ja])
   await expect(rows(page)).toHaveCount(4)
   await expect(activeRow(page).locator('.name')).toHaveText(arla)
@@ -185,8 +185,9 @@ test('a star flashes only with motion, and nothing of it stays behind', async ({
   await expect(starred(page)).toHaveCount(3)
 })
 
-// Points just inside the outline, so that antialiasing cannot decide the result.
-type Tip = { x: number; y: number; owner: number }
+// Points along the middle of the outline's stroke, where antialiasing cannot decide the result, and
+// along its outer edge, which reaches furthest into the next row.
+type Tip = { x: number; y: number; owner: number; edge: boolean }
 type Layer = { top: number; bottom: number; fill: string; box: string; leads: boolean; selected: boolean }
 async function stars(page: Page) {
   await settled(page)
@@ -207,9 +208,12 @@ async function stars(page: Page) {
       })
       for (let i = 0; i < 400; i++) {
         const { x, y } = shape.getPointAtLength((shape.getTotalLength() * i) / 400)
-        const point = new DOMPoint(50 + (x - 50) * 0.95, 50 + (y - 50) * 0.95)
-        const { x: left, y: down } = point.matrixTransform(shape.getScreenCTM()!)
-        tips.push({ x: Math.round(left), y: Math.round(down), owner })
+        for (const edge of [false, true]) {
+          const scale = edge ? 1.07 : 1
+          const point = new DOMPoint(50 + (x - 50) * scale, 50 + (y - 50) * scale)
+          const { x: left, y: down } = point.matrixTransform(shape.getScreenCTM()!)
+          tips.push({ x: Math.floor(left), y: Math.floor(down), owner, edge })
+        }
       }
     })
     return { layers, tips }
@@ -242,6 +246,9 @@ function between(color: string, a: string, b: string) {
   return c.every((n, i) => n >= Math.min(from[i], to[i]) - 1 && n <= Math.max(from[i], to[i]) + 1)
 }
 
+/** The picture can round a color by one step. */
+const same = (color: string, wanted: string) => between(color, wanted, wanted)
+
 for (const colorScheme of ['light', 'dark'] as const) {
   test('a highlight lights up only its own star, whole, in ' + colorScheme, async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 1000 })
@@ -271,25 +278,73 @@ for (const colorScheme of ['light', 'dark'] as const) {
       const others = layers.filter((layer) => !layer.selected && !layer.leads).map(({ fill }) => fill)
       for (const fill of others) expect(between(fill, highlight.box, highlight.fill)).toBe(false)
       for (const tip of tips) {
-        const { leads, top, bottom } = layers[tip.owner]
         const where = `row ${index}, star ${tip.owner} at ${tip.x}, ${tip.y}`
         if (tip.owner === index) {
-          // The rounded corners of the lime row are the only place where either can show.
-          if (Math.abs(tip.y - layers[0].bottom) < 2) continue
-          const limeRow = tip.y < layers[0].bottom
-          expect([layers[0].box, layers[0].fill].includes(tip.color), where).toBe(limeRow)
-          if (!limeRow) expect(tip.color, where).toBe(highlight.fill)
-        } else if (tip.y > highlight.top + 1 && tip.y < highlight.bottom - 1) {
+          expect(tip.edge || same(tip.color, highlight.fill), where + ' is ' + tip.color).toBe(true)
+        } else if (tip.y >= highlight.top && tip.y < highlight.bottom) {
           crossings++
           expect(between(tip.color, highlight.box, highlight.fill), where + ' is ' + tip.color).toBe(true)
         }
-        if (leads && (tip.y < top || tip.y > bottom)) expect(tip.color, where).not.toBe(layers[0].fill)
+        if (tip.owner === 0 && !tip.edge)
+          expect(same(tip.color, layers[0].fill), where + ' is ' + tip.color).toBe(true)
       }
     }
     // Without neighbors reaching into the highlight, the checks above would prove nothing.
     expect(crossings).toBeGreaterThan(10)
   })
 }
+
+test('the star of the best row is whole at every tilt, and as large as the others', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  // The last digit of the ID steps through all seven poses.
+  for (let i = 0; i < 7; i++) {
+    const patch = Object.fromEntries(
+      ['p04', 'p02'].map((key, k) => [key, { id: '00000000-0000-4000-8000-0000000000' + k + i }]),
+    )
+    await collection(page, ['p04', 'p02'], { starred: ['p04', 'p02'], patch })
+    await page.addStyleTag({ content: '.ranked { opacity: 0 }' })
+    const { layers, tips } = await stars(page)
+    expect(layers.map(({ leads }) => leads)).toEqual([true, false])
+    for (const tip of tips) {
+      const where = `pose ${i}, star ${tip.owner} at ${tip.x}, ${tip.y}`
+      expect(tip.edge || same(tip.color, layers[tip.owner].fill), where + ' is ' + tip.color).toBe(true)
+      if (tip.owner === 0) expect(tip.y > layers[0].top && tip.y < layers[0].bottom, where).toBe(true)
+    }
+    const sizes = await page
+      .locator('.star')
+      .evaluateAll((all) => all.map((el) => getComputedStyle(el).width))
+    expect(new Set(sizes).size).toBe(1)
+  }
+})
+
+test('tied leaders show whole stars, except where a highlight covers them', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  const keys = ['p02', 'p01', 'p03', 'p05']
+  const patch = Object.fromEntries(
+    keys.map((key, i) => [key, { id: '00000000-0000-4000-8000-00000000000' + (i + 2) }]),
+  )
+  // €1.19 for 49.5 g and €1.29 for 53 g tie at 25 g.
+  await collection(page, keys, { prices: { p02: 119 }, starred: ['p02', 'p01'], patch })
+  await page.addStyleTag({ content: '.ranked { opacity: 0 }' })
+  await select(rows(page).nth(3))
+  const { layers, tips } = await stars(page)
+  expect(layers.map(({ leads }) => leads)).toEqual([true, true, false, false])
+  const starred = tips.filter(({ owner }) => owner < 2)
+  const paper = await page.locator('.board').evaluate((el) => getComputedStyle(el).backgroundColor)
+  for (const tip of starred) {
+    // The first lime row covers the tip of the second one.
+    if (tip.edge || (tip.owner === 1 && tip.y < layers[0].bottom + 1)) continue
+    expect(same(tip.color, layers[tip.owner].fill), `star ${tip.owner} at ${tip.x}, ${tip.y}`).toBe(true)
+  }
+  const below = starred.filter(({ y, color }) => y >= layers[2].top && !same(color, paper))
+  expect(below.length).toBeGreaterThan(5)
+  await select(rows(page).nth(2))
+  const after = await stars(page)
+  for (const tip of below) {
+    const now = after.tips.find(({ owner, x, y }) => owner === tip.owner && x === tip.x && y === tip.y)!
+    expect(same(now.color, after.layers[2].box), now.color).toBe(true)
+  }
+})
 
 test.describe('touch swipes', () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 320, height: 520 } })

@@ -17,7 +17,7 @@ import {
   submitCode,
   typePrice,
 } from './labels'
-import { button, dialog, exportBackup, field, positions, ruler, settled } from './navigation'
+import { button, dialog, exportBackup, field, positions, wheel, settled } from './navigation'
 
 const feed = 'https://api.frankfurter.dev/v2/providers/ecb/rates'
 const rate = (quote: string, rate: number) => ({ base: 'EUR', quote, rate, date: '2024-02-29' })
@@ -157,7 +157,7 @@ test('large amounts keep their slots and stay complete at every width', async ({
     await settled(page)
     const initial = await positions(page)
     for (const key of ['Home', 'End', 'ArrowLeft']) {
-      await ruler(page).press(key)
+      await wheel(page).press(key)
       await settled(page)
       expect(await positions(page), width + ' at ' + key).toEqual(initial)
       expect.soft(await clipped(), width + ' at ' + key).toEqual([])

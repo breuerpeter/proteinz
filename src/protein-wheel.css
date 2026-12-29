@@ -1,0 +1,156 @@
+/* Three values draw the wheel. Registered, they can grow and shrink with the stage. */
+@property --num {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 64;
+}
+@property --radius {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 320;
+}
+@property --drop {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 12px;
+}
+.dial {
+  /* The height of the numerals, the radius of the scale and the space above the wheel. */
+  --num: 64;
+  --radius: 320;
+  --drop: 12px;
+  --crown: calc(var(--top) + var(--drop));
+  /* The scale runs through the middle of the numerals. */
+  --middle: calc(var(--crown) + var(--num) * 0.83px);
+}
+.wheel-face {
+  position: absolute;
+  top: var(--crown);
+  left: 50%;
+  width: calc((var(--radius) + var(--num) * 0.83) * 2px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  transform: translateX(-50%);
+  background: linear-gradient(
+    light-dark(#3a66ff, #2d51d6),
+    light-dark(#1f45ee, #17309f) calc(var(--num) * 2.4px)
+  );
+  box-shadow:
+    inset 0 1.5px 0 light-dark(#ffffff66, #ffffff47),
+    0 -4px 28px light-dark(#0a1c8a66, #050b3d80);
+}
+/* The app name reads as what the amount is for. The pointer above picks up its lime dot. */
+.target {
+  position: absolute;
+  inset: calc(var(--middle) - var(--num) * 0.5px) 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.target svg {
+  flex: none;
+  width: calc(var(--num) * 2.56px);
+  height: auto;
+  overflow: visible;
+}
+.target .logotype {
+  width: calc(var(--num) * 1.31px);
+  margin-top: calc(var(--num) * 0.235px);
+}
+.protein-wheel {
+  position: absolute;
+  inset: 0 0 auto;
+  height: calc(var(--middle) + var(--num) * 1.2px + 14px);
+  cursor: ew-resize;
+  touch-action: pan-y pinch-zoom;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.protein-wheel:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: -4px;
+  border-radius: 12px;
+}
+.protein-wheel::after {
+  content: '';
+  position: absolute;
+  top: calc(var(--crown) - var(--num) * 0.08px);
+  left: 50%;
+  width: calc(var(--num) * 0.25px);
+  aspect-ratio: 4 / 3;
+  transform: translateX(-50%);
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+  background: var(--lime);
+}
+.protein-wheel i {
+  position: absolute;
+  top: var(--middle);
+  left: 50%;
+  width: 2.5px;
+  height: calc(9px + var(--num) * 0.125px);
+  border-radius: 2px;
+  background: #ffffffa8;
+  pointer-events: none;
+  /* Turn around the center of the wheel, leaving room for the amount. */
+  transform: translate(-50%, -50%)
+    rotate(calc((var(--along) + var(--side) * (var(--room) * var(--num) + 9.5)) / var(--radius) * 1rad));
+  transform-origin: 50% calc(50% + var(--radius) * 1px);
+}
+.protein-wheel .printed {
+  width: auto;
+  height: auto;
+  background: none;
+  font:
+    700 calc(10px + var(--num) * 0.094px) / 1.25 Inter,
+    sans-serif;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+}
+@container (max-width: 350px) {
+  .dial {
+    --num: 58;
+    --radius: 262;
+    --drop: 15px;
+  }
+}
+@container (min-width: 480px) {
+  .dial {
+    --radius: 360;
+  }
+}
+/* On the first screen the wheel fills the stage. */
+.offer[data-first] .dial {
+  --num: 92;
+  --radius: 340;
+  --drop: 20cqh;
+}
+@container (max-width: 350px) {
+  .offer[data-first] .dial {
+    --num: 70;
+    --radius: 270;
+    --drop: 20cqh;
+  }
+}
+@container (min-width: 480px) {
+  .offer[data-first] .dial {
+    --radius: 400;
+  }
+}
+@container (max-height: 599px) {
+  .offer[data-first] .dial {
+    --num: 72;
+    --drop: 8cqh;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .dial {
+    transition:
+      height 0.55s var(--spring),
+      --num 0.55s var(--spring),
+      --radius 0.55s var(--spring),
+      --drop 0.55s var(--spring);
+  }
+  .typeset {
+    transition: transform 0.18s ease-out;
+  }
+}

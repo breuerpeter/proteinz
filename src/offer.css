@@ -20,50 +20,29 @@
   height: calc(178px + var(--top));
   overflow: hidden;
   color: #fff;
-  background: linear-gradient(160deg, light-dark(#2c5bff, #2347d8), light-dark(#1832dc, #10269b));
+  background: linear-gradient(160deg, light-dark(#1f48ec, #182f98), light-dark(#1430cf, #0d1c74));
 }
 .dial :focus-visible {
   outline-color: #fff;
-}
-.target {
-  position: absolute;
-  inset: calc(22px + var(--top)) 0 auto;
-  display: flex;
-  justify-content: center;
-}
-.target svg {
-  width: min(258px, 72cqw);
-  height: auto;
-  overflow: visible;
 }
 .gear,
 .offline-info {
   position: absolute;
   z-index: 2;
-  top: calc(8px + var(--top));
+  top: calc(4px + var(--top));
   width: 44px;
   height: 44px;
   color: #fff;
 }
 .gear {
-  right: 6px;
+  right: 8px;
 }
-/* Beside Settings, because the three digits of 100 g need the left side. */
 .offline-info {
-  right: 50px;
+  left: 8px;
 }
 /* The stage fills the screen until the first product arrives. */
 .offer[data-first] .dial {
   height: 100%;
-}
-.offer[data-first] .target {
-  top: 19cqh;
-}
-.offer[data-first] .target svg {
-  width: min(330px, 84cqw);
-}
-.offer[data-first] .protein-ruler {
-  bottom: 44cqh;
 }
 .hello {
   position: absolute;
@@ -178,6 +157,12 @@
 .notices .error {
   color: var(--danger);
 }
+@container (max-height: 599px) {
+  .hello h2 {
+    margin-bottom: 14px;
+    font-size: 24px;
+  }
+}
 @media (min-width: 570px) {
   .offer {
     max-width: 530px;
@@ -188,14 +173,6 @@
   }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .dial,
-  .target,
-  .target svg {
-    transition:
-      height 0.55s var(--spring),
-      top 0.55s var(--spring),
-      width 0.55s var(--spring);
-  }
   .board {
     animation: rise 0.4s var(--spring);
   }

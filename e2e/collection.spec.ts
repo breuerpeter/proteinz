@@ -21,7 +21,7 @@ import {
   submitCode,
   typePrice,
 } from './labels'
-import { button, dialog, expectFirstRun, expectReady, exportBackup, field, ruler } from './navigation'
+import { button, dialog, expectFirstRun, expectReady, exportBackup, field, wheel } from './navigation'
 
 test('an offline shop survives a backup, a rejected file, a reset and a restore', async ({
   context,
@@ -82,10 +82,10 @@ test('an offline shop survives a backup, a rejected file, a reset and a restore'
   await button(page, 'Reset personal data').click()
   await expect(dialog(page)).toHaveCount(0)
   await expectFirstRun(page)
-  await ruler(page).press('End')
-  await expect(ruler(page)).toHaveAttribute('aria-valuenow', '100')
+  await wheel(page).press('End')
+  await expect(wheel(page)).toHaveAttribute('aria-valuenow', '100')
   await restore(page, before)
-  await expect(ruler(page)).toHaveAttribute('aria-valuenow', '25')
+  await expect(wheel(page)).toHaveAttribute('aria-valuenow', '25')
   await page.reload()
   await expect(row(page, 'Vanille')).toHaveAttribute('data-starred')
   expect(await exportBackup(page)).toEqual({ ...before, exportedAt: expect.any(String) })

@@ -356,14 +356,11 @@ describe('backup validation', () => {
   })
 })
 
-it.each([1, 26, 65, 100])(
-  'round-trips the %i g ruler setting through storage and backup',
-  async (targetGrams) => {
-    const data = sample()
-    data.settings.targetGrams = targetGrams
-    await clear(store)
-    await commit(data, 0)
-    expect((await load()).data.settings.targetGrams).toBe(targetGrams)
-    expect((await parseBackup(file(data))).settings.targetGrams).toBe(targetGrams)
-  },
-)
+it.each([1, 26, 65, 100])('round-trips the %i g target through storage and backup', async (targetGrams) => {
+  const data = sample()
+  data.settings.targetGrams = targetGrams
+  await clear(store)
+  await commit(data, 0)
+  expect((await load()).data.settings.targetGrams).toBe(targetGrams)
+  expect((await parseBackup(file(data))).settings.targetGrams).toBe(targetGrams)
+})

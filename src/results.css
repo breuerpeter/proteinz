@@ -57,7 +57,7 @@
   position: relative;
   height: 72px;
   margin-bottom: 2px;
-  --size: calc(72px * 1.24);
+  --size: 84px;
   --star: light-dark(#e3e8fe, #1a2548);
   --flash: var(--lime);
   touch-action: pan-y;
@@ -65,16 +65,14 @@
   -webkit-user-select: none;
   -webkit-touch-callout: none;
 }
+/* Tall enough for a whole star, with room below for the tip of the next one. */
 .row[data-tall] {
-  height: 80px;
+  height: 88px;
+  margin-bottom: 6px;
 }
 .row[data-leads] {
   --star: #bfe81c;
   --flash: #a4cf00;
-}
-/* The same star size in every row, set by the taller first one. */
-.row[data-tall] {
-  --size: calc(80px * 1.3);
 }
 .row[data-selected]:not([data-leads]) {
   --star: light-dark(#b8c5fc, #2e4395);
@@ -103,7 +101,10 @@
 }
 .row[data-leads] .sky {
   z-index: 4;
-  overflow: hidden;
+}
+/* A tied leader is no taller than its star. Keep the tips out of a highlight right below it. */
+.row[data-leads]:has(+ .row:is([data-selected], [data-side='left']):not([data-leads])) .sky:not(.flash) {
+  clip-path: inset(-20px 0 -2px);
 }
 .ranked {
   position: relative;
@@ -127,7 +128,7 @@
   position: absolute;
   width: var(--size);
   height: var(--size);
-  top: calc(50% + 4px);
+  top: calc(50% + var(--drop));
   left: calc(var(--at) + var(--shift));
   margin: calc(var(--size) / -2);
   transform: rotate(var(--tilt));

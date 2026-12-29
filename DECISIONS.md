@@ -18,9 +18,10 @@ A row shows only the number the list is sorted by. Earlier rows held nine facts,
 
 ## 2. Group numbers by what changes them
 
-A shelf price belongs to a physical pack. A protein target applies to the whole basket. The shopper changes one target to compare many portions. Give that shared variable the prominent ruler and keep the pack’s price in the same editor as its other label facts.
+A shelf price belongs to a physical pack. A protein target applies to the whole basket. The shopper changes one target to compare many portions. Give that shared variable the prominent wheel and keep the pack’s price in the same editor as its other label facts.
 
-- Let the lowercase **proteinz** wordmark label the target so the app name takes no extra space above the list. A subdued **z** keeps “protein” easy to read at a glance. Keep the unit and wordmark still as the number changes so the eye can follow the amount.
+- Put the amount and its scale on one line, on a wheel. A number, the wordmark and a ruler stacked in the same height looked crammed, and more height only took space from the list. With the scale beside the number a whole layer disappears.
+- Let the lowercase **proteinz** wordmark label the target. Set it small below the amount, so the app name is visible without a title bar and reads as what the grams are for. A subdued **z** keeps “protein” easy to read at a glance. Keep the wordmark still as the number changes so the eye can follow the amount.
 - Group identity, shelf price and pack size on the left. The shelf price never responds to the target.
 - Put the one ranked amount on the right with its difference below. Keep it in the same place for every row, selected or otherwise. Splitting several metrics into competing columns hurt scanning on a phone.
 - **Best value up to** is a whole-pack amount, so keep it in the dock and on the keypad, away from portion costs. Compare with the cheapest other pack in view. A limit against whichever row was tapped last told the shopper to pay more than another pack on the same list.
@@ -73,7 +74,7 @@ Keep the target, ranking controls, list viewport and dock fixed within a screen 
 
 ## 7. Make one shelf price useful
 
-A starter catalog ages quickly and misleads shoppers in other markets. Fictional examples avoided that, but gave the shopper two products to read past that they never chose. Ask the question the app answers, let the shopper move the ruler and offer one large button to scan the first pack.
+A starter catalog ages quickly and misleads shoppers in other markets. Fictional examples avoided that, but gave the shopper two products to read past that they never chose. Ask the question the app answers, let the shopper turn the wheel and offer one large button to scan the first pack.
 
 A shopper with a single pack can already see its equal-protein cost. With one known price among several packs, every other pack has a maximum. Keep missing prices blank until entered. Automatically copying a limit into a shelf price would turn guidance into invented data.
 

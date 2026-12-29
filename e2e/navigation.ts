@@ -6,7 +6,7 @@ export const button = (scope: Page | Locator, name: string) =>
   scope.getByRole('button', { name, exact: true })
 export const field = (scope: Page | Locator, name: string) => scope.getByLabel(name, { exact: true })
 export const dialog = (page: Page) => page.getByRole('dialog')
-export const ruler = (page: Page) => page.getByRole('slider', { name: 'Grams of protein' })
+export const wheel = (page: Page) => page.getByRole('slider', { name: 'Grams of protein' })
 
 export async function expectFirstRun(page: Page) {
   await expect(page.getByRole('heading', { name: 'What does your protein really cost?' })).toBeVisible()
@@ -19,7 +19,7 @@ export async function expectFirstRun(page: Page) {
 // so they may grow toward the name, and a name may end earlier but never start elsewhere.
 export function positions(page: Page) {
   const fixed =
-    '.dial, .target, .target svg, .unit, .logotype, .gear, .protein-ruler, .board, .rank-head, .picker, .rank-list, .row, .box, .star, .dock, .dock-product, .dock-scan'
+    '.dial, .wheel-face, .target, .target svg, .logotype, .gear, .protein-wheel, .board, .rank-head, .picker, .rank-list, .row, .box, .star, .dock, .dock-product, .dock-scan'
   const left = '.name, .shelf'
   const right = '.row .amount, .row .gap'
   return page.locator([fixed, left, right].join()).evaluateAll(

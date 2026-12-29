@@ -13,7 +13,7 @@ import {
   quark,
   row,
 } from './labels'
-import { button, expectReady, field, ruler, settled } from './navigation'
+import { button, expectReady, field, wheel, settled } from './navigation'
 
 for (const colorScheme of ['light', 'dark'] as const) {
   for (const [width, height] of [
@@ -65,7 +65,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await button(page, 'Settings').click()
       await review('9-settings')
       await button(page, 'Close').click()
-      await ruler(page).press('End')
+      await wheel(page).press('End')
       await context.setOffline(true)
       await page.reload()
       await expect(button(page, 'Offline')).toBeVisible()

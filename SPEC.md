@@ -6,7 +6,7 @@ Compare grocery products for the same amount of protein on a phone, including of
 
 ### First shop
 
-1. On a clean en-IE profile show the ruler at 25 g, **What does your protein really cost?**, **Scan a pack** and **Type it in**. Show no list, dock or example product.
+1. On a clean en-IE profile show the wheel at 25 g, **What does your protein really cost?**, **Scan a pack** and **Type it in**. Show no list, dock or example product.
 2. Choose **Type it in**. With **Per pack**, enter 50 g protein, continue to the keypad and enter €3.00. The list holds Pack 1 at €1.50. The dock shows 0.5 packs and no calories. With one product show no ranking controls, difference or limit.
 3. Add a second pack containing 20 g protein. Before any digit the keypad shows **Best value up to €1.20** (300 × 20 ÷ 50). Choose **Skip price**. Pack 2 becomes selected with **No price** and a dash. The dock shows 1.25 packs and the same €1.20. The app must never copy that amount into the price.
 4. Tap the dock, enter €1.00 and choose **Done**. Pack 2 costs €1.25 and leads. Pack 1 shows **€0.25 more**. Select Pack 1. Pack 2 shows **€0.25 less** and Pack 1’s limit is €2.50 (100 × 50 ÷ 20). The two rows never trade places.
@@ -29,14 +29,18 @@ The table is a numerical oracle. Rows show the amount and difference. The dock s
 
 ### Vernier interaction model
 
-Keep one screen: the cobalt stage with a fixed lime pointer, the list on a sheet that overlaps it, and a dark dock within thumb reach. Settings sits top right. Show Offline beside it only when needed. The left side belongs to the third digit of 100 g.
+Keep one screen: the cobalt stage with a fixed lime pointer, the list on a sheet that overlaps it, and a dark dock within thumb reach. Settings sits top right. Show Offline beside it only when needed.
 
-The stage has one heading. Set the live number large and align **g** and the lowercase **proteinz** wordmark on its baseline. Repeat the lime pointer over the **i** and set the **z** to 55% opacity. Reserve room for **100** so the unit and wordmark stay fixed. Give the heading the accessible name “25 g protein” at 25 g, updating the number with the ruler.
+The stage is one large wheel that rises behind the list. The amount is set on its crown, and the scale runs through the middle of the numerals and down both sides, so number and scale share one line. The fixed lime pointer marks the rim. The scale opens around the amount by its width, with the same gap at 7, 12, 25 and 100 g, and no mark may touch it. Settings and Offline sit in the free corners.
 
-Start at 25 g unless a saved target exists. Accept 1–100 g in whole grams. Move one tick per gram, with numbered graduations every five. A leftward drag increases the target. Tapping a tick sets it. Support arrows, Page Up/Down in tens and Home/End. Preview during a drag, restore on cancellation and persist the last accepted target. A failed write must be visible and allow retry.
+The stage has one heading. Set the live number large with **g** on its baseline, centered under the pointer. Put the lowercase **proteinz** wordmark below it, much smaller, so it says what the amount is for. Repeat the lime pointer over the **i** and set the **z** to 55% opacity. The wordmark never moves. The unit moves only when the amount passes 10, 20 or 100 g, which are set in different widths. Give the heading the accessible name “25 g protein” at 25 g, updating the number with the wheel.
+
+Before the first product the same wheel fills the stage at a larger size, with the question and both buttons on its face. It rolls into place once from five grams below, to show that it turns. When the first product arrives it shrinks to its place above the list.
+
+Start at 25 g unless a saved target exists. Accept 1–100 g in whole grams. Turn one gram per 15 px, with a mark for each gram and printed numbers every five. A leftward drag increases the target. The wheel follows the finger between grams, and the amount changes at the half gram. On release it settles on a whole gram. A flick coasts on by 16 g for each px per ms above 0.35, counting along, and a touch stops it where it is. Tapping a mark sets it. Support arrows, Page Up/Down in tens and Home/End. Preview during a drag, restore on cancellation and persist the last accepted target. The rows show the final amount as soon as the finger lifts. With reduced motion nothing rolls or coasts. A failed write must be visible and allow retry.
 
 - **Row** contains the name over shelf price and pack size, and on the right the one amount the list is sorted by over its difference from the selected product. Show nothing else. Words carry the direction: **less**, **more** or **same**.
-- **First place** is lime. Under the one-increment rule every tied leader is lime. The first row alone is taller, whether or not another row ties with it, so moving the ruler can never change a row’s height or position.
+- **First place** is lime. Under the one-increment rule every tied leader is lime. The first row alone is taller, with a slightly wider gap below it, whether or not another row ties with it, so turning the wheel can never change a row’s height or position.
 - **Dock** contains the selected product’s name, energy, food for the target and **Best value up to**, with a scan button beside it. Under **Leanest** show its cost in place of energy.
 - Keep the same tracks, heights and number anchors when a value is unavailable. Use tabular figures and right alignment. A wider screen centers the same layout.
 
@@ -53,7 +57,7 @@ Tap any other row to change the reference in place. Tap the dock or the highligh
 | Swipe right past 76 CSS px | Star the product, or remove its star | **Star** in the product sheet |
 | Swipe left past 40% of the row | Delete the product and offer **Undo** | **Delete** in the product sheet |
 
-Act when the finger lifts. A shorter drag, a canceled gesture or a mostly vertical one changes nothing and never selects a row. Preserve vertical scrolling and keep horizontal drags on the ruler independent. The row follows the finger and shows the outcome before release.
+Act when the finger lifts. A shorter drag, a canceled gesture or a mostly vertical one changes nothing and never selects a row. Preserve vertical scrolling and keep horizontal drags on the wheel independent. The row follows the finger and shows the outcome before release.
 
 Act on the swiped row’s ID, even when another product is selected. Keep that reference, sort and category. Deleting the selected product selects the leader of the current view. **Undo** stays for 7 seconds, and for as long as it has focus. It restores the product, its star, its place in storage and the previous selection. Deletions made while the message is open share one Undo. Never show a browser confirmation for a deletion.
 
@@ -61,9 +65,9 @@ Act on the swiped row’s ID, even when another product is selected. Keep that r
 
 A star records personal preference such as taste. Any number of products can be starred, in any category, with or without a price. A star never changes order, selection or the comparison.
 
-- Draw one solid five-pointed star behind the row’s text, between the name and the amount and clear of the difference text. Let it run past the row’s top and bottom edges. Give each product its own small tilt and sideways shift from its ID, so it looks the same after sorting, filtering and reloading.
+- Draw one solid five-pointed star behind the row’s text, between the name and the amount and clear of the difference text. Use one size in every row. Never cut it at its own row’s edges. It fits inside the taller first row and runs past the others. Give each product its own small tilt and sideways shift from its ID, so it looks the same after sorting, filtering and reloading.
 - Use a deeper shade of the row’s own color. Keep text contrast at 4.5:1 or better on top of it, or keep the text clear of the star.
-- Selecting a row must not trim, move or resize any star. A highlight turns its own whole star a deeper shade, tips included, and covers the tips of neighboring stars. The lime row stays in front of everything and trims its own star.
+- Selecting a row must not trim, move or resize any star. A highlight turns its own whole star a deeper shade, tips included, and covers the tips of neighboring stars. A lime row covers them too.
 - Adding a star rolls it in from the left, flashes lime and settles. Removing it rolls it out to the right. With reduced motion, change the star without animation.
 
 ### One list
