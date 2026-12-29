@@ -1,0 +1,255 @@
+{
+  "schemaVersion": 2,
+  "revision": 2,
+  "data": {
+    "catalogVersion": "1",
+    "products": [
+      {
+        "id": "0b0c8f0e-1f55-4d0e-9a55-6f6a5b1f3c01",
+        "starterId": null,
+        "name": "Skyr Natur",
+        "category": 0,
+        "brand": "Arla",
+        "basis": "as sold",
+        "grams": 450,
+        "protein": 11,
+        "kcal": 63,
+        "priceCents": 129,
+        "priceCurrency": "EUR",
+        "priceConfirmedAt": "2026-12-27T09:30:00.000Z",
+        "url": "https://world.openfoodfacts.org/product/4000417025005",
+        "barcode": "4000417025005",
+        "importedAt": "2026-12-27T09:29:00.000Z",
+        "retailer": "Corner shop",
+        "notes": "Red shelf",
+        "origins": {
+          "protein": "Open Food Facts",
+          "name": "Edited by you"
+        },
+        "salt": 0.1,
+        "fiber": "<0.5",
+        "fat": null,
+        "saturatedFat": null,
+        "carbohydrate": null,
+        "sugars": 0,
+        "diaas": 118,
+        "diaasConfidence": 80,
+        "leucineMgPerG": 98,
+        "leucineConfidence": 70
+      },
+      {
+        "id": "0b0c8f0e-1f55-4d0e-9a55-6f6a5b1f3c02",
+        "starterId": null,
+        "name": "Protein bars",
+        "category": 4294967310,
+        "brand": "",
+        "basis": "as sold",
+        "grams": 0,
+        "protein": 20,
+        "kcal": 0,
+        "priceCents": 499,
+        "priceCurrency": "EUR",
+        "priceConfirmedAt": "2026-12-25T08:00:00.000Z",
+        "url": "",
+        "barcode": "",
+        "importedAt": null,
+        "retailer": "",
+        "notes": "",
+        "origins": {},
+        "salt": null,
+        "fiber": null,
+        "fat": null,
+        "saturatedFat": null,
+        "carbohydrate": null,
+        "sugars": null,
+        "diaas": null,
+        "diaasConfidence": null,
+        "leucineMgPerG": null,
+        "leucineConfidence": null,
+        "servings": 12
+      },
+      {
+        "id": "0b0c8f0e-1f55-4d0e-9a55-6f6a5b1f3c03",
+        "starterId": null,
+        "name": "Momen tofu",
+        "category": 21,
+        "brand": "",
+        "basis": "as sold",
+        "grams": 400,
+        "protein": 28,
+        "kcal": 310,
+        "priceCents": 19800,
+        "priceCurrency": "JPY",
+        "priceConfirmedAt": "2026-12-26T18:00:00.000Z",
+        "url": "",
+        "barcode": "",
+        "importedAt": null,
+        "retailer": "",
+        "notes": "",
+        "origins": {},
+        "salt": null,
+        "fiber": null,
+        "fat": null,
+        "saturatedFat": null,
+        "carbohydrate": null,
+        "sugars": null,
+        "diaas": null,
+        "diaasConfidence": null,
+        "leucineMgPerG": null,
+        "leucineConfidence": null,
+        "servings": 1
+      }
+    ],
+    "categories": [
+      {
+        "id": 0,
+        "name": "Skyr",
+        "basis": "as sold",
+        "diaas": 141,
+        "diaasConfidence": 50,
+        "leucineMgPerG": 96,
+        "leucineConfidence": 50
+      },
+      {
+        "id": 1,
+        "name": "Low-fat quark",
+        "basis": "as sold",
+        "diaas": 141,
+        "diaasConfidence": 50,
+        "leucineMgPerG": 103,
+        "leucineConfidence": 75
+      },
+      {
+        "id": 2,
+        "name": "Harzer cheese",
+        "basis": "as sold",
+        "diaas": 137,
+        "diaasConfidence": 50,
+        "leucineMgPerG": 101,
+        "leucineConfidence": 75
+      },
+      {
+        "id": 3,
+        "name": "Soybeans",
+        "basis": "dry",
+        "diaas": 99,
+        "diaasConfidence": 25,
+        "leucineMgPerG": 91,
+        "leucineConfidence": 75
+      },
+      {
+        "id": 4,
+        "name": "Whey concentrate",
+        "basis": "powder",
+        "diaas": 133,
+        "diaasConfidence": 75,
+        "leucineMgPerG": 116,
+        "leucineConfidence": 75
+      },
+      {
+        "id": 5,
+        "name": "Textured soy protein",
+        "basis": "dry",
+        "diaas": 98,
+        "diaasConfidence": 25,
+        "leucineMgPerG": 80,
+        "leucineConfidence": 50
+      },
+      {
+        "id": 6,
+        "name": "Whey isolate",
+        "basis": "powder",
+        "diaas": 125,
+        "diaasConfidence": 75,
+        "leucineMgPerG": 110,
+        "leucineConfidence": 75
+      },
+      {
+        "id": 7,
+        "name": "Chicken breast",
+        "basis": "raw",
+        "diaas": 129,
+        "diaasConfidence": 25,
+        "leucineMgPerG": 83,
+        "leucineConfidence": 75
+      },
+      {
+        "id": 8,
+        "name": "Red lentils",
+        "basis": "dry",
+        "diaas": 60,
+        "diaasConfidence": 25,
+        "leucineMgPerG": 76,
+        "leucineConfidence": 75
+      },
+      {
+        "id": 9,
+        "name": "Tuna",
+        "basis": "drained",
+        "diaas": 110,
+        "diaasConfidence": 25,
+        "leucineMgPerG": 78,
+        "leucineConfidence": 75
+      },
+      {
+        "id": 10,
+        "name": "Rolled oats",
+        "basis": "dry",
+        "diaas": 64,
+        "diaasConfidence": 75,
+        "leucineMgPerG": 76,
+        "leucineConfidence": 75
+      },
+      {
+        "id": 11,
+        "name": "Pasta",
+        "basis": "dry",
+        "diaas": 54,
+        "diaasConfidence": 50,
+        "leucineMgPerG": 76,
+        "leucineConfidence": 75
+      },
+      {
+        "id": 12,
+        "name": "Peanuts",
+        "basis": "shelled",
+        "diaas": 51,
+        "diaasConfidence": 75,
+        "leucineMgPerG": 63,
+        "leucineConfidence": 75
+      },
+      {
+        "diaas": null,
+        "diaasConfidence": null,
+        "leucineMgPerG": null,
+        "leucineConfidence": null,
+        "id": 4294967310,
+        "name": "Other",
+        "basis": "as sold"
+      },
+      {
+        "diaas": 97,
+        "diaasConfidence": 60,
+        "leucineMgPerG": null,
+        "leucineConfidence": null,
+        "id": 21,
+        "name": "Tofu",
+        "basis": "as sold"
+      }
+    ],
+    "preferred": {
+      "0": "0b0c8f0e-1f55-4d0e-9a55-6f6a5b1f3c01",
+      "21": "0b0c8f0e-1f55-4d0e-9a55-6f6a5b1f3c03"
+    },
+    "settings": {
+      "targetGrams": 100,
+      "sort": "balanced",
+      "weights": {
+        "price": 70,
+        "calories": 20,
+        "quality": 10
+      },
+      "currency": "EUR"
+    }
+  }
+}

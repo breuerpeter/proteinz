@@ -34,6 +34,7 @@ import Settings, { chooseCurrency } from './Settings'
 import SharedProducts, { type Incoming } from './SharedProducts'
 import { isShareLink, maxLink, readLink, shareLink } from './shareLink'
 import { Dialog, Sheet, UndoMessage } from './ui'
+import Unreadable from './Unreadable'
 import { tripSelectionKey } from './upgrade'
 import './style.css'
 import './registry.css'
@@ -84,7 +85,7 @@ const sameRecord = (a: Product, b: Product) =>
 
 function App() {
   const collection = useCollection()
-  const { data, saved, busy, temporary, error, setError, write } = collection
+  const { data, saved, busy, temporary, unreadable, error, setError, write } = collection
   const [selected, setSelected] = useState(lastSelection)
   const [filter, setFilter] = useState<number>()
   const [task, setTask] = useState<Task>()
@@ -134,24 +135,24 @@ function App() {
     window.addEventListener('hashchange', read)
     return () => window.removeEventListener('hashchange', read)
   }, [])
+  const idle = !task && !incoming && !sheet && !ticked && !undo && !busy && !temporary && !error
   const offline = useOffline(
-    () =>
-      !task &&
-      !incoming &&
-      !sheet &&
-      !ticked &&
-      !undo &&
-      !busy &&
-      !temporary &&
-      !error &&
-      !document.querySelector('dialog[open], input:focus, select:focus'),
+    () => idle && !document.querySelector('dialog[open], input:focus, select:focus'),
+    unreadable && !temporary,
   )
+  // Another copy has updated and moved the data on. Nothing here can be saved any more, so follow it.
+  const outdated = unreadable && !temporary && !!data
+  useEffect(() => {
+    if (outdated && idle) location.reload()
+  }, [outdated, idle])
   const editing = task && 'draft' in task ? [task.draft.p] : []
   const { fx, notice } = useRates(
     data?.settings.currency ?? 'EUR',
     [...(data?.products ?? []), ...editing].filter((p) => p.priceCents).map((p) => p.priceCurrency),
     online,
   )
+  if (unreadable && !data)
+    return <Unreadable searching={offline.searching} online={online} startEmpty={collection.startEmpty} />
   if (!data || !saved) return <main role="status">Opening your products…</main>
   const { products, settings } = data
   const home = products.find((p) => p.id === selected) ?? products.at(-1)
@@ -366,10 +367,22 @@ function App() {
     setLoading(false)
     setTask({ ...task, draft } as Task)
   }
-  const failure = error && (
-    <div className="notice error" role="alert" ref={reveal}>
-      {error}
+  const failure = outdated ? (
+    <div className="notice" role="alert" ref={reveal}>
+      proteinz was updated in another window, so nothing can be saved here any more. Reload to continue.
+      Unsaved input will be lost.
+      <div className="line">
+        <Button variant="outline" onClick={() => location.reload()}>
+          Reload
+        </Button>
+      </div>
     </div>
+  ) : (
+    error && (
+      <div className="notice error" role="alert" ref={reveal}>
+        {error}
+      </div>
+    )
   )
   function conflict(task: Extract<Task, { draft: Draft }>) {
     const { p, base } = task.draft
@@ -503,8 +516,10 @@ function App() {
           <>
             {temporary && (
               <div className="notice">
-                Storage is unavailable, so products last only in this tab. Export a backup in Settings before
-                closing.{' '}
+                {unreadable
+                  ? 'Your saved products are still on this device, but cannot be opened yet. New ones last only in this tab.'
+                  : 'Storage is unavailable, so products last only in this tab.'}{' '}
+                Export a backup in Settings before closing.{' '}
                 <button
                   onClick={() => {
                     if (confirm('Reload to try storage again? Export your products first.')) location.reload()
@@ -514,7 +529,7 @@ function App() {
                 </button>
               </div>
             )}
-            {!task && !sheet && !incoming && failure}
+            {!task && !sheet && !incoming && !(outdated && idle) && failure}
           </>
         }
         setTarget={(update) =>
@@ -598,7 +613,7 @@ function App() {
             setSheet(undefined)
           }}
           temporary={temporary}
-          failure={error}
+          problem={failure}
         />
       )}
     </ExchangeContext>

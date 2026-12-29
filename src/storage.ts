@@ -1,5 +1,5 @@
 import { minTarget, maxTarget } from './wheel'
-import { createStore, get, update } from 'idb-keyval'
+import { createStore, del, get, promisifyRequest } from 'idb-keyval'
 import { canonical, validGTIN } from './gtin'
 import { isCurrency, priceStep } from './money'
 import {
@@ -14,7 +14,10 @@ import {
 } from './model'
 
 const store = createStore('protein-compare', 'data')
+// The row as an earlier version left it. Only a release that repairs a faulty upgrade needs it.
+const upgradeCopy = 'before-upgrade'
 const format = 'protein-compare-collection'
+const schemaVersion = 3
 // A legacy collection at the old 5 MiB limit grows by one currency field per product.
 const legacyBytes = 5 * 1024 * 1024
 const maxBytes = 6 * 1024 * 1024
@@ -123,7 +126,7 @@ export function checkProduct(p: Product) {
 }
 
 function backup(data: Data, exportedAt = new Date().toISOString()) {
-  return JSON.stringify({ format, schemaVersion: 3, exportedAt, ...data })
+  return JSON.stringify({ format, schemaVersion, exportedAt, ...data })
 }
 
 export function validate(data: unknown): asserts data is Data {
@@ -246,11 +249,18 @@ function decode(data: unknown, version: unknown): Data {
 
 type Stored = { schemaVersion: 1 | 2 | 3; revision: number; data: unknown }
 
+/** Storage works, but holds data that this version cannot open. A later version can. */
+export class UnreadableError extends Error {}
+
 function read(row: Stored | undefined) {
   if (row === undefined) return { revision: 0, data: fresh() }
-  shape(row, { schemaVersion: 1, revision: 0, data: template })
-  check(Number.isSafeInteger(row.revision) && row.revision > 0, 'Unsupported collection version.')
-  return { revision: row.revision, data: decode(row.data, row.schemaVersion) }
+  try {
+    shape(row, { schemaVersion: 1, revision: 0, data: template })
+    check(Number.isSafeInteger(row.revision) && row.revision > 0, 'Unsupported collection version.')
+    return { revision: row.revision, data: decode(row.data, row.schemaVersion) }
+  } catch (e) {
+    throw new UnreadableError((e as Error).message)
+  }
 }
 
 export async function load() {
@@ -267,29 +277,53 @@ export async function commit(data: Data, expected: number): Promise<number> {
   const snapshot = structuredClone(data)
   validate(snapshot)
   const revision = expected + 1
-  // idb-keyval runs the read, revision check and replacement in one transaction.
-  await update<Stored>(
-    'collection',
-    (current) => {
-      if (read(current).revision !== expected) throw new ConflictError()
-      return { schemaVersion: 3, revision, data: snapshot }
-    },
-    store,
-  )
+  // The read, the revision check and both writes share one transaction, so all of it happens or none.
+  await store('readwrite', async (rows) => {
+    const row = await promisifyRequest<Stored | undefined>(rows.get('collection'))
+    // Reading upgrades the row in place, so set the original aside first.
+    const before = row && row.schemaVersion !== schemaVersion ? structuredClone(row) : undefined
+    if (read(row).revision !== expected) throw new ConflictError()
+    try {
+      if (before) rows.put(before, upgradeCopy)
+      rows.put({ schemaVersion, revision, data: snapshot }, 'collection')
+    } catch (e) {
+      rows.transaction.abort()
+      throw e
+    }
+    await promisifyRequest(rows.transaction)
+  })
   return revision
 }
 
-export function exportFile(data: Data): void {
-  validate(data)
-  const now = new Date().toISOString()
-  const file = new Blob([backup(data, now)], { type: 'application/json;charset=utf-8' })
+/** A reset promises to delete everything. */
+export const dropUpgradeCopy = () => del(upgradeCopy, store)
+
+function download(content: string, date: string) {
+  const file = new Blob([content], { type: 'application/json;charset=utf-8' })
   const link = document.createElement('a')
-  link.download = `proteinz-${now.slice(0, 10)}.json`
+  link.download = `proteinz-${date.slice(0, 10)}.json`
   link.href = URL.createObjectURL(file)
   document.body.append(link)
   link.click()
   link.remove()
   setTimeout(() => URL.revokeObjectURL(link.href), 30_000)
+}
+
+export function exportFile(data: Data): void {
+  validate(data)
+  const now = new Date().toISOString()
+  download(backup(data, now), now)
+}
+
+/** Whatever storage holds, in the backup format. The version that can read it can restore it. */
+export async function storedCopy(exportedAt = new Date().toISOString()) {
+  const row = await get<Stored>('collection', store)
+  return JSON.stringify({ format, schemaVersion: row?.schemaVersion, exportedAt, ...(row?.data as object) })
+}
+
+export async function exportStored() {
+  const now = new Date().toISOString()
+  download(await storedCopy(now), now)
 }
 
 export async function parseBackup(file: File): Promise<Data> {

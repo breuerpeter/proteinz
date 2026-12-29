@@ -29,7 +29,10 @@ async function ensureShell() {
 }
 
 self.addEventListener('message', (event) => {
-  if (event.data === 'APPLY_UPDATE') {
+  if (event.data === 'REPAIR') {
+    // The sender cannot open the stored data. Nor can any other copy of its version, so none needs protection.
+    event.waitUntil(self.skipWaiting())
+  } else if (event.data === 'APPLY_UPDATE') {
     // Activation retires old offline assets. An open tab may still need them.
     const sender = event.source
     if (!sender || !('id' in sender)) return

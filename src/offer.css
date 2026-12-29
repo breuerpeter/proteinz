@@ -49,13 +49,19 @@
   inset: auto 24px max(28px, env(safe-area-inset-bottom));
   text-align: center;
 }
-.hello h2 {
+.hello :is(h1, h2) {
   margin-bottom: 26px;
   font-size: 31px;
   line-height: 1.08;
   letter-spacing: -0.04em;
   font-weight: 740;
   text-wrap: balance;
+}
+.hello p {
+  margin-bottom: 26px;
+  font-size: 16px;
+  text-wrap: balance;
+  color: inherit;
 }
 .hello button.plain {
   margin-top: 6px;
@@ -184,7 +190,7 @@
   color: var(--danger);
 }
 @container (max-height: 599px) {
-  .hello h2 {
+  .hello :is(h1, h2) {
     margin-bottom: 14px;
     font-size: 24px;
   }

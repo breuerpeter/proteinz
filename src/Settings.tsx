@@ -6,7 +6,7 @@ import { Download, Upload } from 'lucide-react'
 import type { Write } from './collection'
 import { fresh, type Data } from './model'
 import { Credit, isInstalled, Sheet } from './ui'
-import { exportFile, parseBackup } from './storage'
+import { dropUpgradeCopy, exportFile, parseBackup } from './storage'
 
 type Props = {
   rates: ReactNode
@@ -16,7 +16,7 @@ type Props = {
   write: Write
   reset: () => void
   temporary: boolean
-  failure: string
+  problem: ReactNode
 }
 export const chooseCurrency = (data: Data, currency: Currency): Data => ({
   ...data,
@@ -62,7 +62,7 @@ export default function Settings({
   write,
   reset,
   temporary,
-  failure,
+  problem,
   rates,
   retryOffline,
 }: Props) {
@@ -78,12 +78,14 @@ export default function Settings({
       ) &&
       (await write(() => next))
     ) {
+      // A temporary session clears only itself. Storage may still need that copy.
+      if (backup !== next && !temporary) void dropUpgradeCopy().catch(() => {})
       reset()
     }
   }
   return (
     <Sheet title="Settings" close={close}>
-      {failure && <p role="alert">{failure}</p>}
+      {problem}
       {retryOffline && (
         <div className="notice">
           Offline setup incomplete.

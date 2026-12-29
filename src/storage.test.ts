@@ -1,9 +1,20 @@
 import 'fake-indexeddb/auto'
-import { clear, createStore, get, set } from 'idb-keyval'
+import { readFileSync } from 'node:fs'
+import { clear, createStore, get, keys, set } from 'idb-keyval'
 import { describe, expect, it, beforeEach, vi } from 'vitest'
 import { starters } from './test-products'
 import { fresh, unknown, type Data } from './model'
-import { commit, ConflictError, exportFile, load, parseBackup, validate } from './storage'
+import {
+  commit,
+  ConflictError,
+  dropUpgradeCopy,
+  exportFile,
+  load,
+  parseBackup,
+  storedCopy,
+  UnreadableError,
+  validate,
+} from './storage'
 
 const savedAt = '2026-02-28T19:24:37.015Z'
 const id = '92eccdd5-41cd-4a05-a37c-06b9e8d61b24'
@@ -147,9 +158,96 @@ describe('IndexedDB collection', () => {
     { schemaVersion: 3, revision: 2, data: sample(), pending: true },
   ])('never silently resets a malformed or incompatible store #%#', async (invalid) => {
     await set('collection', invalid, store)
-    await expect(load()).rejects.toThrow()
-    await expect(commit(sample(), 2)).rejects.toThrow()
+    await expect(load()).rejects.toThrow(UnreadableError)
+    await expect(commit(sample(), 2)).rejects.toThrow(UnreadableError)
     expect(await get('collection', store)).toEqual(invalid)
+    expect(await keys(store)).toEqual(['collection'])
+  })
+})
+
+/** Rows exactly as a published release stored them. Add one per schema. Never change one to fit the code. */
+const released = (version: number) => JSON.parse(readFileSync(`e2e/fixtures/stored-v${version}.json`, 'utf8'))
+
+describe('collections stored by published releases', () => {
+  beforeEach(() => clear(store))
+
+  it.each([
+    { version: 2, targetGrams: 100, prices: [129, 499, 19800] },
+    { version: 3, targetGrams: 1, prices: [129, 0, 19800] },
+  ])('opens schema $version with every fact in place', async ({ version, targetGrams, prices }) => {
+    await set('collection', released(version), store)
+    const { revision, data } = await load()
+    const [skyr, bars, tofu] = data.products
+    expect(revision).toBe(2)
+    expect(data.settings).toEqual({ targetGrams, sort: 'balanced', currency: 'EUR' })
+    expect(data.products.map((p) => p.priceCents)).toEqual(prices)
+    expect(data.starred).toEqual([skyr.id, tofu.id])
+    expect(skyr).toMatchObject({
+      name: 'Skyr Natur',
+      barcode: '4000417025005',
+      priceConfirmedAt: '2026-12-27T09:30:00.000Z',
+      origins: { protein: 'Open Food Facts', name: 'Edited by you' },
+      fiber: '<0.5',
+      sugars: 0,
+      fat: null,
+    })
+    expect(bars).toMatchObject({ servings: 12, grams: 0, kcal: 0, protein: 20 })
+    expect(tofu).toMatchObject({ category: 21, priceCurrency: 'JPY' })
+    expect(data.categories.find((c) => c.id === 21)).toMatchObject({ name: 'Tofu', diaas: 97 })
+  })
+
+  it('keeps the row from before an upgrade, and only that one', async () => {
+    const before = released(2)
+    await set('collection', before, store)
+    const { data } = await load()
+    expect(await keys(store)).toEqual(['collection'])
+    await commit(data, 2)
+    expect(await get('before-upgrade', store)).toEqual(before)
+    expect(await get('collection', store)).toEqual({ schemaVersion: 3, revision: 3, data })
+    await commit({ ...data, starred: [] }, 3)
+    expect(await get('before-upgrade', store)).toEqual(before)
+    await dropUpgradeCopy()
+    expect(await keys(store)).toEqual(['collection'])
+  })
+
+  it('keeps no copy when nothing is upgraded', async () => {
+    await set('collection', released(3), store)
+    await commit((await load()).data, 2)
+    expect(await keys(store)).toEqual(['collection'])
+  })
+
+  it('leaves the old row alone if either half of an upgrade cannot be stored', async () => {
+    const before = released(2)
+    const { put } = IDBObjectStore.prototype
+    for (const refused of ['before-upgrade', 'collection']) {
+      await clear(store)
+      await set('collection', before, store)
+      const { data } = await load()
+      const full = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (
+        this: IDBObjectStore,
+        value,
+        key,
+      ) {
+        if (key === refused) throw new DOMException('Full', 'QuotaExceededError')
+        return put.call(this, value, key)
+      })
+      await expect(commit(data, 2)).rejects.toThrow('Full')
+      full.mockRestore()
+      expect(await get('collection', store)).toEqual(before)
+      expect(await keys(store)).toEqual(['collection'])
+    }
+  })
+
+  it('copies data from a newer version as it is, so that version can restore it', async () => {
+    const newer = { ...released(3), schemaVersion: 4 }
+    newer.data.shelf = 'unknown to this version'
+    await set('collection', newer, store)
+    const copy = JSON.parse(await storedCopy())
+    expect(copy).toMatchObject({ format: 'protein-compare-collection', schemaVersion: 4, ...newer.data })
+    expect(Date.parse(copy.exportedAt)).not.toBeNaN()
+    const readable = { ...released(3) }
+    await set('collection', readable, store)
+    expect(await parseBackup(new File([await storedCopy()], 'copy.json'))).toEqual(readable.data)
   })
 })
 

@@ -1,15 +1,19 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 
-export function useOffline(isIdleHome: () => boolean) {
+/** `stuck` means that only another version can open the stored data. Then nothing outranks an update. */
+export function useOffline(isIdleHome: () => boolean, stuck: boolean) {
   const [attempt, setAttempt] = useState(0)
+  const [searching, setSearching] = useState(true)
   const [status, setStatus] = useState<'pending' | 'ready' | 'failed'>('pending')
   // User input closes the launch window. Only reopening on an idle home screen can rearm it.
   const interacted = useRef(false)
+  const upgrading = useRef<ServiceWorker>(undefined)
   const canResume = useEffectEvent(isIdleHome)
 
   useEffect(() => {
     if (!('serviceWorker' in navigator) || import.meta.env.DEV) {
       setStatus('failed')
+      setSearching(false)
       return
     }
 
@@ -22,11 +26,13 @@ export function useOffline(isIdleHome: () => boolean) {
     for (const event of ['pointerdown', 'keydown', 'focusin', 'input', 'click']) {
       window.addEventListener(event, protectSession, { signal, capture: true })
     }
-    const canSwitch = () => !interacted.current && !document.hidden && !signal.aborted
-    let upgrading: ServiceWorker | undefined
+    const canSwitch = () => (stuck || (!interacted.current && !document.hidden)) && !signal.aborted
+    const controlled = !!sw.controller
     let port: MessagePort | undefined
     const fail = () => {
-      if (!signal.aborted) setStatus('failed')
+      if (signal.aborted) return
+      setStatus('failed')
+      setSearching(false)
     }
     const timer = setTimeout(fail, 20_000)
     setStatus('pending')
@@ -39,7 +45,7 @@ export function useOffline(isIdleHome: () => boolean) {
         return
       }
       // Input can start between asking for activation and getting control.
-      if (active === upgrading && canSwitch()) {
+      if (active === upgrading.current && canSwitch()) {
         location.reload()
         return
       }
@@ -55,7 +61,15 @@ export function useOffline(isIdleHome: () => boolean) {
       active.postMessage('CHECK_SHELL', [channel.port2])
     }
 
-    sw.addEventListener('controllerchange', verify, { signal })
+    sw.addEventListener(
+      'controllerchange',
+      () => {
+        // Another copy can finish the update first.
+        if (stuck && controlled) upgrading.current = sw.controller ?? undefined
+        verify()
+      },
+      { signal },
+    )
 
     // A cold offline launch must not wait on registration or a network update check.
     const setup = sw.controller ? sw.ready : sw.register('/sw.js', { updateViaCache: 'none' })
@@ -64,8 +78,8 @@ export function useOffline(isIdleHome: () => boolean) {
         if (signal.aborted) return
         const applyAtLaunch = () => {
           if (!canSwitch() || !sw.controller || !reg.waiting) return
-          upgrading = reg.waiting
-          upgrading.postMessage('APPLY_UPDATE')
+          upgrading.current = reg.waiting
+          reg.waiting.postMessage(stuck ? 'REPAIR' : 'APPLY_UPDATE')
         }
         const watch = () => {
           const worker = reg.installing
@@ -73,27 +87,38 @@ export function useOffline(isIdleHome: () => boolean) {
             'statechange',
             () => {
               if (worker.state === 'installed') applyAtLaunch()
-              if (worker.state === 'redundant' && !reg.active) fail()
+              if (worker.state !== 'redundant') return
+              setSearching(false)
+              if (!reg.active) fail()
             },
             { signal },
           )
         }
+        const search = async () => {
+          setSearching(true)
+          await reg.update().catch(() => {})
+          if (!signal.aborted) setSearching(!!(reg.installing || reg.waiting))
+        }
         const check = () => {
-          if (!canSwitch() || !sw.controller) return
+          // A page without a worker has just come from the network, so it is the newest version.
+          if (!sw.controller) return setSearching(false)
+          if (!canSwitch()) return
           if (reg.waiting) applyAtLaunch()
-          else if (!reg.installing && navigator.onLine) void reg.update().catch(() => {})
+          else if (!navigator.onLine) setSearching(false)
+          else if (!reg.installing) void search()
         }
         reg.addEventListener('updatefound', watch, { signal })
         document.addEventListener(
           'visibilitychange',
           () => {
-            if (document.hidden || !canResume()) return
+            if (document.hidden || !(stuck || canResume())) return
             interacted.current = false
-            if (upgrading && sw.controller === upgrading) verify()
+            if (upgrading.current && sw.controller === upgrading.current) verify()
             else check()
           },
           { signal },
         )
+        if (stuck) window.addEventListener('online', check, { signal })
         watch()
         verify()
         check()
@@ -105,11 +130,12 @@ export function useOffline(isIdleHome: () => boolean) {
       clearTimeout(timer)
       port?.close()
     }
-  }, [attempt])
+  }, [attempt, stuck])
 
   return {
     ready: status === 'ready',
     failed: status === 'failed',
+    searching,
     retry: () => setAttempt((n) => n + 1),
   }
 }

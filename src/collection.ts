@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { fresh, type Data } from './model'
-import { commit, ConflictError, load, validate } from './storage'
+import { commit, ConflictError, load, UnreadableError, validate } from './storage'
 import { tripKey, withTrip } from './upgrade'
 
 /** One change to the newest data. Returning nothing refuses it, for example for an outdated edit. */
@@ -18,6 +18,7 @@ export function useCollection() {
   const state = useRef<{ stored?: Stored; queue: Entry[] }>({ queue: [] })
   const [view, setView] = useState(state.current)
   const [temporary, setTemporary] = useState(false)
+  const [unreadable, setUnreadable] = useState(false)
   const [error, setError] = useState('')
   const inMemory = useRef(false)
   const writing = useRef(false)
@@ -57,7 +58,8 @@ export function useCollection() {
           }
         }
         update({ queue: state.current.queue.slice(batch.length) })
-        setError(failure)
+        if (e instanceof UnreadableError) setUnreadable(true)
+        else setError(failure)
         return batch.map(() => undefined)
       }
     }
@@ -80,14 +82,20 @@ export function useCollection() {
       void flush()
     })
 
+  /** Go on without storage, with a list that lasts as long as this page. */
+  function startEmpty() {
+    inMemory.current = true
+    setTemporary(true)
+    update({ stored: { revision: 0, data: fresh() } })
+  }
+
   useEffect(() => {
     async function open() {
       try {
         update({ stored: await load() })
-      } catch {
-        inMemory.current = true
-        setTemporary(true)
-        update({ stored: { revision: 0, data: fresh() } })
+      } catch (e) {
+        if (e instanceof UnreadableError) return setUnreadable(true)
+        startEmpty()
       }
       try {
         const trip = localStorage.getItem(tripKey)
@@ -105,7 +113,9 @@ export function useCollection() {
     /** Another tab, or the browser beside the installed app, can have changed the list out of sight. */
     async function refresh() {
       if (document.hidden || inMemory.current || !state.current.stored) return
-      const stored = await load().catch(() => undefined)
+      const stored = await load().catch((e) => {
+        if (e instanceof UnreadableError) setUnreadable(true)
+      })
       // A change that is still being written meets the newest list by itself.
       if (stored && !state.current.queue.length && stored.revision > state.current.stored.revision)
         update({ stored })
@@ -130,6 +140,9 @@ export function useCollection() {
     read: () => state.current.stored!.data,
     busy: view.queue.length > 0,
     temporary,
+    /** A later version has changed the stored data, so this one can neither show nor save anything new. */
+    unreadable,
+    startEmpty,
     error,
     setError,
     write,
