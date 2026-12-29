@@ -1,5 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 
+/** Whether a newer version exists. Without a connection, or after a failed download, that is unknown. */
+export type Update = 'searching' | 'ready' | 'none' | 'unknown'
 type Options = {
   isIdleHome: () => boolean
   /** Only another version can open the stored data. Then nothing outranks an update. */
@@ -8,19 +10,20 @@ type Options = {
 }
 export function useOffline({ isIdleHome, stuck, reload }: Options) {
   const [attempt, setAttempt] = useState(0)
-  const [searching, setSearching] = useState(true)
+  const [update, setUpdate] = useState<Update>('searching')
   const [status, setStatus] = useState<'pending' | 'ready' | 'failed'>('pending')
   // User input closes the launch window. Only reopening on an idle home screen can rearm it.
   const interacted = useRef(false)
   // A newer worker has taken over, so a reload brings its version.
   const outdated = useRef(false)
+  const look = useRef(() => {})
   const canResume = useEffectEvent(isIdleHome)
   const switchVersion = useEffectEvent(reload)
 
   useEffect(() => {
     if (!('serviceWorker' in navigator) || import.meta.env.DEV) {
       setStatus('failed')
-      setSearching(false)
+      setUpdate('unknown')
       return
     }
 
@@ -37,9 +40,7 @@ export function useOffline({ isIdleHome, stuck, reload }: Options) {
     let controlled = !!sw.controller
     let port: MessagePort | undefined
     const fail = () => {
-      if (signal.aborted) return
-      setStatus('failed')
-      setSearching(false)
+      if (!signal.aborted) setStatus('failed')
     }
     const timer = setTimeout(fail, 20_000)
     setStatus('pending')
@@ -73,7 +74,10 @@ export function useOffline({ isIdleHome, stuck, reload }: Options) {
       'controllerchange',
       () => {
         // The first worker belongs to the version that installed it. This or another copy asked for any later one.
-        if (controlled) outdated.current = true
+        if (controlled) {
+          outdated.current = true
+          setUpdate('ready')
+        }
         controlled = true
         verify()
       },
@@ -93,26 +97,30 @@ export function useOffline({ isIdleHome, stuck, reload }: Options) {
           worker?.addEventListener(
             'statechange',
             () => {
-              if (worker.state === 'installed') applyAtLaunch()
-              if (worker.state !== 'redundant') return
-              setSearching(false)
-              if (!reg.active) fail()
+              // An arriving worker is either installed or dropped. The first one came with this page.
+              const installed = worker.state === 'installed'
+              setUpdate(!installed ? 'unknown' : sw.controller ? 'ready' : 'none')
+              if (installed) applyAtLaunch()
+              else if (!reg.active) fail()
             },
-            { signal },
+            { once: true, signal },
           )
         }
-        const search = async () => {
-          setSearching(true)
-          await reg.update().catch(() => {})
-          if (!signal.aborted) setSearching(!!(reg.installing || reg.waiting))
+        look.current = async () => {
+          // A page without a worker has just come from the network, so it is the newest version.
+          if (!sw.controller) return setUpdate('none')
+          if (reg.waiting || outdated.current) return setUpdate('ready')
+          if (!navigator.onLine) return setUpdate('unknown')
+          setUpdate('searching')
+          if (reg.installing) return
+          const reached = await reg.update().catch(() => undefined)
+          if (signal.aborted || reg.installing) return
+          setUpdate(reg.waiting || outdated.current ? 'ready' : reached ? 'none' : 'unknown')
         }
         const check = () => {
-          // A page without a worker has just come from the network, so it is the newest version.
-          if (!sw.controller) return setSearching(false)
-          if (!canSwitch()) return
-          if (reg.waiting) applyAtLaunch()
-          else if (!navigator.onLine) setSearching(false)
-          else if (!reg.installing) void search()
+          if (sw.controller && !canSwitch()) return
+          applyAtLaunch()
+          look.current()
         }
         reg.addEventListener('updatefound', watch, { signal })
         document.addEventListener(
@@ -130,7 +138,10 @@ export function useOffline({ isIdleHome, stuck, reload }: Options) {
         verify()
         check()
       })
-      .catch(fail)
+      .catch(() => {
+        fail()
+        if (!signal.aborted) setUpdate('unknown')
+      })
 
     return () => {
       abort.abort()
@@ -142,7 +153,9 @@ export function useOffline({ isIdleHome, stuck, reload }: Options) {
   return {
     ready: status === 'ready',
     failed: status === 'failed',
-    searching,
+    update,
+    /** Ask again whether there is an update. It still waits for a launch or a return to an idle list. */
+    look: () => look.current(),
     retry: () => setAttempt((n) => n + 1),
   }
 }

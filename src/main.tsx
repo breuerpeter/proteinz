@@ -161,7 +161,13 @@ function App() {
     online,
   )
   if (unreadable && !data)
-    return <Unreadable searching={offline.searching} online={online} startEmpty={collection.startEmpty} />
+    return (
+      <Unreadable
+        searching={offline.update === 'searching'}
+        online={online}
+        startEmpty={collection.startEmpty}
+      />
+    )
   if (!data || !saved) return <main role="status">Opening your products…</main>
   const { products, settings } = data
   const home = products.find((p) => p.id === selected) ?? products.at(-1)
@@ -184,6 +190,7 @@ function App() {
     setError('')
     tick(undefined)
     setSheet(next)
+    if (next === 'settings') offline.look()
   }
   function close() {
     if (!task) return
@@ -612,6 +619,8 @@ function App() {
         <Settings
           rates={notice}
           retryOffline={offline.failed ? offline.retry : undefined}
+          update={offline.update}
+          online={online}
           data={data}
           write={write}
           close={() => setSheet(undefined)}

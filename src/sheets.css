@@ -646,3 +646,9 @@ dialog[data-view='scan'] {
   color: #fff;
   background: #141a2e;
 }
+.version {
+  display: block;
+  margin-top: 18px;
+  text-align: center;
+  text-wrap: balance;
+}

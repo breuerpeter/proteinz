@@ -4,13 +4,20 @@ import { useState, type ReactNode } from 'react'
 import { currencies, isCurrency, type Currency } from './money'
 import { Download, Upload } from 'lucide-react'
 import type { Write } from './collection'
+import { day } from './label'
 import { fresh, type Data } from './model'
+import type { Update } from './offline'
 import { Credit, isInstalled, Sheet } from './ui'
 import { dropUpgradeCopy, exportFile, parseBackup } from './storage'
+
+/** The commit that this build was made from. */
+declare const __VERSION__: { date: string; commit: string } | null
 
 type Props = {
   rates: ReactNode
   retryOffline?: () => void
+  update: Update
+  online: boolean
   data: Data
   close: () => void
   write: Write
@@ -65,6 +72,8 @@ export default function Settings({
   problem,
   rates,
   retryOffline,
+  update,
+  online,
 }: Props) {
   const { settings } = data
   const [backup, setBackup] = useState<Data>()
@@ -176,6 +185,18 @@ export default function Settings({
       <button className="danger" onClick={() => replace(fresh())}>
         Reset personal data
       </button>
+      <small className="version" role="status">
+        {__VERSION__ && `Version ${day(__VERSION__.date + 'T12:00')} (${__VERSION__.commit}) · `}
+        {update === 'ready'
+          ? 'Update ready. It starts when you next open or return to proteinz.'
+          : update === 'none'
+            ? 'Up to date'
+            : update === 'searching'
+              ? 'Looking for an update…'
+              : online
+                ? 'Could not get an update. proteinz tries again later.'
+                : 'Checks for updates when you are online'}
+      </small>
     </Sheet>
   )
 }

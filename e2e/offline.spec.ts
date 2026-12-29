@@ -296,6 +296,41 @@ test('each copy updates by itself, and one with an unsaved price keeps working u
   })
 })
 
+test('Settings names the version and says whether an update is waiting', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await withReleases(baseURL!, async (url, deploy) => {
+    await page.goto(url)
+    await expectReady(page)
+    const version = dialog(page).locator('.version')
+    const open = () => button(page, 'Settings').click()
+    const close = () => button(page, 'Close').click()
+    await open()
+    await expect(version).toHaveText(/^Version \d{1,2} \w{3,4} \d{4} \([0-9a-f]{7}\) · Up to date$/)
+    await close()
+    await context.setOffline(true)
+    await open()
+    await expect(version).toContainText('Checks for updates when you are online')
+    await close()
+    await context.setOffline(false)
+    deploy('broken')
+    await open()
+    await expect(version).toContainText('Could not get an update')
+    await close()
+    deploy('valid')
+    await open()
+    await expect(version).toContainText('Update ready. It starts when you next open or return to proteinz.')
+    await close()
+    await expect(page).toHaveTitle('proteinz')
+    await comeBack(page)
+    await expect(page).toHaveTitle('proteinz v2')
+    await open()
+    await expect(version).toContainText('Up to date')
+  })
+})
+
 test('a copy opened in the background keeps a waiting update complete', async ({ page, baseURL }) => {
   await withReleases(baseURL!, async (url, deploy) => {
     await page.goto(url)

@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { appendFileSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -6,7 +7,19 @@ import tailwindcss from '@tailwindcss/vite'
 import { VitePWA } from 'vite-plugin-pwa'
 import { defineConfig } from 'vitest/config'
 
+/** The commit, not the time of the build. The preview and production must stay identical for one commit. */
+function version() {
+  try {
+    const head = execFileSync('git', ['log', '-1', '--format=%cs %H']).toString()
+    return { date: head.slice(0, 10), commit: head.slice(11, 18) }
+  } catch {
+    // A copy of the source without its history still has to build.
+    return null
+  }
+}
+
 export default defineConfig({
+  define: { __VERSION__: JSON.stringify(version()) },
   resolve: { tsconfigPaths: true },
   build: { assetsDir: 'static' },
   plugins: [
