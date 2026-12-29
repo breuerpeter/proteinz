@@ -2,11 +2,13 @@ import { test, expect, type Page } from '@playwright/test'
 import {
   activeRow,
   addPack,
+  backup,
   drag,
   fillLabel,
   finishPrice,
   hold,
   openScan,
+  restore,
   row,
   rows,
   submitCode,
@@ -20,6 +22,8 @@ import {
   expectReady as expectMarker,
   exportBackup,
   field,
+  positions,
+  settled,
 } from './navigation'
 import { withReleases } from './releases'
 import { another, linkTo, offer, take } from './shared-link'
@@ -309,6 +313,36 @@ test('a copy opened in the background keeps a waiting update complete', async ({
     await page.waitForTimeout(300)
     expect(await waitingState(page)).toBe('installed')
     expect(await keptScripts(page)).toEqual(kept)
+  })
+})
+
+test('an update keeps the category, the scroll position and the selected product', async ({
+  page,
+  baseURL,
+}) => {
+  await withReleases(baseURL!, async (url, deploy) => {
+    await page.goto(url)
+    await expectReady(page)
+    const keys = Array.from({ length: 16 }, (_, i) => 'p' + String(i + 1).padStart(2, '0'))
+    // Two products stay outside the category in view.
+    const patch = Object.fromEntries(keys.map((key, i) => [key, { category: i < 14 ? 0 : 1 }]))
+    await restore(page, backup(keys, { patch }))
+    await field(page, 'Category').selectOption('0')
+    await expect(rows(page)).toHaveCount(14)
+    // Scroll the selected row out of view, which is where an ordinary launch would return to.
+    await page.locator('.rank-list').evaluate((list) => list.scrollTo(0, 300))
+    await settled(page)
+    const before = await positions(page)
+    expect(before[0]).toBe(300)
+    await page.locator('body').evaluate(() => (document.activeElement as HTMLElement).blur())
+    deploy('valid')
+    await comeBack(page)
+    await expect(page).toHaveTitle('proteinz v2')
+    await expect(rows(page)).toHaveCount(14)
+    await settled(page)
+    expect(await positions(page)).toEqual(before)
+    await page.reload()
+    await expect(rows(page)).toHaveCount(16)
   })
 })
 

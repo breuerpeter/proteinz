@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { createRoot } from 'react-dom/client'
 import { useCollection, type Change } from './collection'
@@ -26,6 +26,7 @@ import { listing } from './math'
 import { blank, type Data, type Product, type Sort } from './model'
 import { useOffline } from './offline'
 import Offer, { inView } from './Offer'
+import { reloadInPlace, scrollList, takePlace } from './place'
 import ProductEditor from './ProductEditor'
 import { accept, type Proposal } from './proposals'
 import QuickLabel, { emptyEntry, typedEntry, type Entry } from './QuickLabel'
@@ -87,7 +88,9 @@ function App() {
   const collection = useCollection()
   const { data, saved, busy, temporary, unreadable, error, setError, write } = collection
   const [selected, setSelected] = useState(lastSelection)
-  const [filter, setFilter] = useState<number>()
+  // Where an update interrupted this list.
+  const [place] = useState(takePlace)
+  const [filter, setFilter] = useState(place.filter)
   const [task, setTask] = useState<Task>()
   const [sheet, setSheet] = useState<'settings' | 'offline'>()
   const [undo, setUndo] = useState<Undo>()
@@ -136,15 +139,21 @@ function App() {
     return () => window.removeEventListener('hashchange', read)
   }, [])
   const idle = !task && !incoming && !sheet && !ticked && !undo && !busy && !temporary && !error
-  const offline = useOffline(
-    () => idle && !document.querySelector('dialog[open], input:focus, select:focus'),
-    unreadable && !temporary,
-  )
+  const offline = useOffline({
+    isIdleHome: () => idle && !document.querySelector('dialog[open], input:focus, select:focus'),
+    stuck: unreadable && !temporary,
+    reload: () => reloadInPlace(filter),
+  })
   // Another copy has updated and moved the data on. Nothing here can be saved any more, so follow it.
   const outdated = unreadable && !temporary && !!data
   useEffect(() => {
-    if (outdated && idle) location.reload()
-  }, [outdated, idle])
+    if (outdated && idle) reloadInPlace(filter)
+  }, [outdated, idle, filter])
+  // The list first reveals the selected product, so this has to come after it.
+  const opened = !!data
+  useLayoutEffect(() => {
+    if (opened && place.scroll !== undefined) scrollList(place.scroll)
+  }, [opened, place])
   const editing = task && 'draft' in task ? [task.draft.p] : []
   const { fx, notice } = useRates(
     data?.settings.currency ?? 'EUR',
@@ -372,7 +381,7 @@ function App() {
       proteinz was updated in another window, so nothing can be saved here any more. Reload to continue.
       Unsaved input will be lost.
       <div className="line">
-        <Button variant="outline" onClick={() => location.reload()}>
+        <Button variant="outline" onClick={() => reloadInPlace(filter)}>
           Reload
         </Button>
       </div>

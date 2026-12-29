@@ -1,7 +1,12 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 
-/** `stuck` means that only another version can open the stored data. Then nothing outranks an update. */
-export function useOffline(isIdleHome: () => boolean, stuck: boolean) {
+type Options = {
+  isIdleHome: () => boolean
+  /** Only another version can open the stored data. Then nothing outranks an update. */
+  stuck: boolean
+  reload: () => void
+}
+export function useOffline({ isIdleHome, stuck, reload }: Options) {
   const [attempt, setAttempt] = useState(0)
   const [searching, setSearching] = useState(true)
   const [status, setStatus] = useState<'pending' | 'ready' | 'failed'>('pending')
@@ -10,6 +15,7 @@ export function useOffline(isIdleHome: () => boolean, stuck: boolean) {
   // A newer worker has taken over, so a reload brings its version.
   const outdated = useRef(false)
   const canResume = useEffectEvent(isIdleHome)
+  const switchVersion = useEffectEvent(reload)
 
   useEffect(() => {
     if (!('serviceWorker' in navigator) || import.meta.env.DEV) {
@@ -47,7 +53,7 @@ export function useOffline(isIdleHome: () => boolean, stuck: boolean) {
       }
       // Input can start between asking for activation and getting control.
       if (outdated.current && canSwitch()) {
-        location.reload()
+        switchVersion()
         return
       }
       const channel = new MessageChannel()
