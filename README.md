@@ -4,7 +4,7 @@
 
 **Best value up to** is the most you could pay for a pack before another one on your list is the better buy. Tap a product to compare the others with it. Tap it again for its label, price and nutrition.
 
-Swipe a product right to star it and right again to remove the star. Swipe left to delete it. **Undo** brings it back.
+Swipe a product right to star it and right again to remove the star. Swipe left to delete it, or hold one to select several and delete them together. **Undo** brings them back.
 
 Your collection lives on your device. Install from the browser menu, open the app online once and export a backup in Settings before changing devices.
 

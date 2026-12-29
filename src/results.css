@@ -21,6 +21,10 @@
   letter-spacing: -0.04em;
   white-space: nowrap;
 }
+/* While selecting, the count and Select all take the places of the two pickers. */
+.rank-head button.scope {
+  color: var(--active);
+}
 .rank-head .rank-by svg {
   stroke-width: 2.6;
 }
@@ -198,6 +202,47 @@
   visibility: visible;
 }
 
+/* While selecting, every row makes room for a tick. */
+.tick {
+  position: absolute;
+  z-index: 6;
+  left: 14px;
+  top: calc(50% - 13px);
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border: 2px solid var(--soft);
+  border-radius: 50%;
+  color: transparent;
+  opacity: 0;
+  translate: -14px;
+  pointer-events: none;
+}
+.tick svg {
+  stroke-width: 3.6;
+}
+[data-selecting] .tick {
+  opacity: 1;
+  translate: 0;
+}
+[data-selecting] .identity {
+  padding-left: 38px;
+}
+.row[data-ticked] .tick {
+  border-color: var(--blue);
+  background: var(--blue);
+  color: #fff;
+}
+.row[data-leads] .tick {
+  border-color: #3c4a12;
+}
+.row[data-leads][data-ticked] .tick {
+  border-color: var(--navy);
+  background: var(--navy);
+  color: var(--lime);
+}
+
 .ranked {
   width: 100%;
   height: 100%;
@@ -290,6 +335,15 @@
   font-size: 22px;
 }
 @media (prefers-reduced-motion: no-preference) {
+  .tick {
+    transition:
+      opacity 0.24s,
+      translate 0.24s var(--spring);
+  }
+  /* A swipe moves the text by its transform, which must follow the finger at once. */
+  .identity {
+    transition: padding-left 0.24s var(--spring);
+  }
   .star .shape {
     transition:
       fill 0.5s,

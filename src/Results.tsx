@@ -20,7 +20,10 @@ type Props = {
   returned: string[]
   open: (p: Product) => void
   star: (id: string, on: boolean) => void
-  remove: (id: string) => void
+  remove: (ids: string[]) => void
+  /** The rows picked so far while selecting several. A tap then picks a row instead of opening it. */
+  ticked?: string[]
+  tick: (ids?: string[]) => void
   sortBy: (sort: Sort) => void
   filter: (category?: number) => void
 }
@@ -63,6 +66,18 @@ function useMotion(list: React.RefObject<HTMLElement | null>, returned: string[]
   })
 }
 
+// Selecting swaps the controls around the list. Keep the keyboard on a row instead of nowhere.
+function useSelectionFocus(list: React.RefObject<HTMLElement | null>, selecting: boolean) {
+  const before = useRef(selecting)
+  useLayoutEffect(() => {
+    if (before.current === selecting) return
+    before.current = selecting
+    if (!selecting && document.activeElement !== document.body) return
+    const row = selecting ? '[aria-pressed=true]' : '[aria-current=true]'
+    list.current!.querySelector<HTMLElement>(row)?.focus({ preventScroll: true })
+  }, [selecting])
+}
+
 function compare(
   row: Product,
   reference: Product,
@@ -81,15 +96,20 @@ function compare(
 }
 
 export default function Results(props: Props) {
-  const { data, target, rows, selected, category, returned, open, sortBy, filter } = props
+  const { data, target, rows, selected, category, returned, open, ticked, tick, sortBy, filter } = props
   const fx = useExchange()
   const list = useRef<HTMLDivElement>(null)
   const { sort } = data.settings
   const energy = sort === 'calories'
   const used = data.categories.filter((c) => data.products.some((p) => p.category === c.id))
   const ranked = rows.some(({ leads }) => leads)
+  const selecting = !!ticked
+  const picked = rows.filter(({ product }) => ticked?.includes(product.id)).length
+  const all = picked === rows.length
+  const several = data.products.length > 1
   useSwipe(list, props)
   useMotion(list, returned)
+  useSelectionFocus(list, selecting)
 
   // Reveal an offscreen pack after adding, sorting or restoring. An ordinary tap never scrolls.
   useLayoutEffect(() => {
@@ -103,7 +123,17 @@ export default function Results(props: Props) {
 
   return (
     <section className="results" aria-label="Products">
-      {data.products.length > 1 && (
+      {several && selecting && (
+        <div className="rank-head">
+          <strong className="rank-by" role="status">
+            {picked} selected
+          </strong>
+          <button className="scope" onClick={() => tick(all ? [] : rows.map(({ product }) => product.id))}>
+            {all ? 'Select none' : 'Select all'}
+          </button>
+        </div>
+      )}
+      {several && !selecting && (
         <div className="rank-head">
           <label className="picker rank-by">
             {sorts[sort]}
@@ -139,6 +169,7 @@ export default function Results(props: Props) {
       <div
         ref={list}
         className="rank-list"
+        data-selecting={selecting ? '' : undefined}
         role="group"
         aria-label={'Compared with ' + selected.name + ' for ' + target + ' g protein'}
       >
@@ -151,7 +182,8 @@ export default function Results(props: Props) {
               ? decimal(value, 0) + ' kcal'
               : money(value, fx.currency)
           const gap = compare(p, selected, energy, target, fx)
-          const current = p.id === selected.id
+          const current = !selecting && p.id === selected.id
+          const isTicked = !!ticked?.includes(p.id)
           const starred = data.starred.includes(p.id)
           const facts = [packLabel(p, fx), packSize(p)]
           const label = [
@@ -168,15 +200,20 @@ export default function Results(props: Props) {
               id={p.id}
               starred={starred}
               selected={current}
+              ticked={isTicked}
               leads={leads}
               tall={ranked && i === 0}
             >
               <button
                 className="ranked"
-                aria-current={current}
+                aria-current={selecting ? undefined : current}
+                aria-pressed={selecting ? isTicked : undefined}
                 aria-haspopup={current ? 'dialog' : undefined}
                 aria-label={label.filter(Boolean).join(', ')}
-                onClick={() => open(p)}
+                onClick={() => {
+                  if (!ticked) open(p)
+                  else tick(isTicked ? ticked.filter((id) => id !== p.id) : [...ticked, p.id])
+                }}
               >
                 <span className="identity">
                   <strong className="name">{p.name}</strong>

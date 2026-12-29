@@ -1,5 +1,5 @@
-import { useState, type ReactNode } from 'react'
-import { ScanBarcode, Settings2, WifiOff } from 'lucide-react'
+import { useEffect, useEffectEvent, useState, type ReactNode } from 'react'
+import { ScanBarcode, Settings2, Trash2, WifiOff, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useExchange } from './exchange'
 import { limit, listing, metrics } from './math'
@@ -22,7 +22,10 @@ type Props = {
   setTarget: (update: (grams: number) => number) => void
   open: (p: Product) => void
   star: (id: string, on: boolean) => void
-  remove: (id: string) => void
+  remove: (ids: string[]) => void
+  /** Products picked to be deleted together. Without it nothing is being selected. */
+  ticked?: string[]
+  tick: (ids?: string[]) => void
   sortBy: (sort: Sort) => void
   filter: (category?: number) => void
   scan: () => void
@@ -70,12 +73,39 @@ function Dock({ p, data, target, category, open, scan }: DockProps) {
   )
 }
 
+/** Takes the place of the dock while several products are being selected. */
+function SelectionBar({ picked, tick, remove }: Pick<Props, 'tick' | 'remove'> & { picked: Product[] }) {
+  const stop = useEffectEvent(() => tick(undefined))
+  useEffect(() => {
+    // Escape, and the back gesture of an installed Android app.
+    if (typeof CloseWatcher === 'function') {
+      const watcher = new CloseWatcher()
+      watcher.onclose = () => stop()
+      return () => watcher.destroy()
+    }
+    const escape = (e: KeyboardEvent) => e.key === 'Escape' && stop()
+    window.addEventListener('keydown', escape)
+    return () => window.removeEventListener('keydown', escape)
+  }, [])
+  return (
+    <div className="dock" role="group" aria-label="Selected products">
+      <button className="dock-stop" aria-label="Stop selecting" onClick={() => tick(undefined)}>
+        <X size={26} />
+      </button>
+      <button className="dock-act" disabled={!picked.length} onClick={() => remove(picked.map((p) => p.id))}>
+        <Trash2 size={24} /> Delete
+      </button>
+    </div>
+  )
+}
+
 export default function Offer(props: Props) {
-  const { data, selected, category, online, notices } = props
+  const { data, selected, category, online, notices, ticked } = props
   const fx = useExchange()
   const [preview, setPreview] = useState<number>()
   const target = preview ?? data.settings.targetGrams
   const { sort } = data.settings
+  const rows = listing(inView(data.products, category), sort, fx, target)
   return (
     <main
       className="offer"
@@ -114,24 +144,34 @@ export default function Offer(props: Props) {
           <Results
             data={data}
             target={target}
-            rows={listing(inView(data.products, category), sort, fx, target)}
+            rows={rows}
             selected={selected}
             category={category}
             returned={props.returned}
             open={props.open}
             star={props.star}
             remove={props.remove}
+            ticked={ticked}
+            tick={props.tick}
             sortBy={props.sortBy}
             filter={props.filter}
           />
-          <Dock
-            p={selected}
-            data={data}
-            target={target}
-            category={category}
-            open={props.open}
-            scan={props.scan}
-          />
+          {ticked ? (
+            <SelectionBar
+              picked={rows.map(({ product }) => product).filter(({ id }) => ticked.includes(id))}
+              tick={props.tick}
+              remove={props.remove}
+            />
+          ) : (
+            <Dock
+              p={selected}
+              data={data}
+              target={target}
+              category={category}
+              open={props.open}
+              scan={props.scan}
+            />
+          )}
         </div>
       )}
       <div className="notices">{notices}</div>

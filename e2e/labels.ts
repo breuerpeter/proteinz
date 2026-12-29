@@ -189,6 +189,16 @@ export async function drag(target: Locator, dx: number, dy = 0, hold = false) {
   if (!hold) await mouse.up()
 }
 
+/** Press a row until that ticks it, which starts selecting several. */
+export async function hold(target: Locator) {
+  const { mouse } = target.page()
+  const box = (await target.boundingBox())!
+  await mouse.move(box.x + box.width / 3, box.y + box.height / 2)
+  await mouse.down()
+  await expect(target).toHaveAttribute('data-ticked')
+  await mouse.up()
+}
+
 /** Makes the next write to storage fail, as a full disk would. The result waits for that failure. */
 export async function failNextWrite(page: Page) {
   await page.evaluate(() => {

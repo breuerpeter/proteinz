@@ -176,17 +176,18 @@ export function star(data: Data, id: string, on: boolean): Data {
 }
 
 export type Removed = { product: Product; index: number; starred: boolean }
-export function remove(data: Data, id: string): { data: Data; removed?: Removed } {
-  const index = data.products.findIndex((p) => p.id === id)
-  if (index < 0) return { data }
-  return {
-    data: {
-      ...data,
-      products: data.products.filter((p) => p.id !== id),
-      starred: data.starred.filter((other) => other !== id),
-    },
-    removed: { product: data.products[index], index, starred: data.starred.includes(id) },
+/** Every index counts without the products removed before it. */
+export function remove(data: Data, ids: string[]): { data: Data; removed: Removed[] } {
+  const removed: Removed[] = []
+  let { products } = data
+  for (const id of ids) {
+    const index = products.findIndex((p) => p.id === id)
+    if (index < 0) continue
+    removed.push({ product: products[index], index, starred: data.starred.includes(id) })
+    products = products.filter((p) => p.id !== id)
   }
+  if (!removed.length) return { data, removed }
+  return { data: { ...data, products, starred: data.starred.filter((id) => !ids.includes(id)) }, removed }
 }
 
 // Undo the latest deletion first, so every product returns to its own place.

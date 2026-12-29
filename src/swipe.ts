@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, type RefObject } from 'react'
 
 const starAt = 76
+const holdFor = 500
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 
 type Gesture = {
@@ -166,27 +167,43 @@ function flyOut(row: HTMLElement, remove: () => void) {
   last!.onfinish = remove
 }
 
-type Actions = { star: (id: string, on: boolean) => void; remove: (id: string) => void }
+type Actions = {
+  star: (id: string, on: boolean) => void
+  remove: (ids: string[]) => void
+  ticked?: string[]
+  tick: (ids?: string[]) => void
+}
 
 /**
  * Swipe right to star or unstar, left to delete. Both act on release and only on the swiped row.
+ * Holding a row ticks it and starts selecting several. Until that ends, rows only take taps.
  * Gesture state lives in attributes that React does not set, so rendering cannot interrupt a drag.
  */
 export function useSwipe(list: RefObject<HTMLElement | null>, actions: Actions) {
   const star = useEffectEvent(actions.star)
   const remove = useEffectEvent(actions.remove)
+  const tick = useEffectEvent(actions.tick)
+  const selecting = useEffectEvent(() => !!actions.ticked)
   useEffect(() => {
     const el = list.current!
     const abort = new AbortController()
     const { signal } = abort
     let gesture: Gesture | undefined
-    let swiped = false
+    let timer = 0
+    // The click that ends a mouse swipe or a hold must not reach the row.
+    let handled = false
 
     function down(e: PointerEvent) {
-      swiped = false
+      handled = false
       const row = (e.target as Element).closest<HTMLElement>('.row')
-      if (row && e.isPrimary && !e.button)
-        gesture = { row, id: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, star: 0, active: false }
+      if (!row || !e.isPrimary || e.button || selecting()) return
+      gesture = { row, id: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, star: 0, active: false }
+      timer = window.setTimeout(() => {
+        gesture = undefined
+        handled = true
+        navigator.vibrate?.(8)
+        tick([row.dataset.id!])
+      }, holdFor)
     }
     function move(e: PointerEvent) {
       if (gesture?.id !== e.pointerId) return
@@ -194,11 +211,12 @@ export function useSwipe(list: RefObject<HTMLElement | null>, actions: Actions) 
       const dy = Math.abs(e.clientY - gesture.y)
       if (!gesture.active) {
         if (Math.max(Math.abs(dx), dy) < 8) return
+        clearTimeout(timer)
         if (Math.abs(dx) <= dy * 1.3) {
           gesture = undefined
           return
         }
-        gesture.active = swiped = true
+        gesture.active = handled = true
         gesture.x += Math.sign(dx) * 8
         el.setPointerCapture(e.pointerId)
       }
@@ -209,10 +227,11 @@ export function useSwipe(list: RefObject<HTMLElement | null>, actions: Actions) 
       if (gesture?.id !== e.pointerId) return
       const { row, active, dx, star: from } = gesture
       gesture = undefined
+      clearTimeout(timer)
       if (!active) return
       if (!row.hasAttribute('data-armed')) return cancel(row, from)
       const id = row.dataset.id!
-      if (dx < 0) return flyOut(row, () => remove(id))
+      if (dx < 0) return flyOut(row, () => remove([id]))
       const on = !row.hasAttribute('data-starred')
       settle(row)
       row.toggleAttribute('data-starred', on)
@@ -224,12 +243,14 @@ export function useSwipe(list: RefObject<HTMLElement | null>, actions: Actions) 
       if (gesture?.id !== e.pointerId) return
       const { row, active, star: from } = gesture
       gesture = undefined
+      clearTimeout(timer)
       if (active) cancel(row, from)
     }
     el.addEventListener('pointerdown', down, { signal })
     el.addEventListener('pointermove', move, { signal })
-    el.addEventListener('pointerup', up, { signal })
-    el.addEventListener('pointercancel', drop, { signal })
+    // A mouse can leave the list before it lets go.
+    window.addEventListener('pointerup', up, { signal })
+    window.addEventListener('pointercancel', drop, { signal })
     // Capture moves from the label to the list when a swipe starts. Only losing it from the list ends one.
     el.addEventListener('lostpointercapture', (e) => e.target === el && drop(e), { signal })
     el.addEventListener('touchmove', (e) => gesture?.active && e.cancelable && e.preventDefault(), {
@@ -239,14 +260,17 @@ export function useSwipe(list: RefObject<HTMLElement | null>, actions: Actions) 
     el.addEventListener(
       'click',
       (e) => {
-        // The click that ends a mouse swipe must not select the row. A keyboard click has no detail.
-        if (!swiped || !e.detail) return
-        swiped = false
+        // A keyboard click has no detail.
+        if (!handled || !e.detail) return
+        handled = false
         e.stopPropagation()
         e.preventDefault()
       },
       { signal, capture: true },
     )
-    return () => abort.abort()
+    return () => {
+      abort.abort()
+      clearTimeout(timer)
+    }
   }, [list])
 }

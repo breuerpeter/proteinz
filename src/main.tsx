@@ -76,6 +76,8 @@ function App() {
   const [filter, setFilter] = useState<number>()
   const [task, setTask] = useState<Task>()
   const [sheet, setSheet] = useState<'settings' | 'offline'>()
+  // Products picked for one action. A sheet ends that, so the two never overlap.
+  const [ticked, tick] = useState<string[]>()
   const [undo, setUndo] = useState<Undo>()
   const [returned, setReturned] = useState<string[]>([])
   const [loading, setLoading] = useState(false)
@@ -95,6 +97,7 @@ function App() {
     () =>
       !task &&
       !sheet &&
+      !ticked &&
       !undo &&
       !busy &&
       !temporary &&
@@ -122,7 +125,13 @@ function App() {
     request.current?.abort()
     setLoading(false)
     setError('')
+    tick(undefined)
     setTask(next)
+  }
+  function show(next: 'settings' | 'offline') {
+    setError('')
+    tick(undefined)
+    setSheet(next)
   }
   function close() {
     if (!task) return
@@ -143,20 +152,21 @@ function App() {
   function leader(products: Product[], category?: number) {
     return listing(inView(products, category), settings.sort, fx)[0]?.product
   }
-  async function removeProduct(id: string) {
-    const { data: rest, removed } = remove(data!, id)
-    if (!removed) return
+  async function removeProducts(ids: string[]) {
+    const { data: rest, removed } = remove(data!, ids)
+    if (!removed.length) return
     const earlier = undo && 'removed' in undo ? undo : undefined
-    const all = [...(earlier?.removed ?? []), removed]
-    const text = all.length > 1 ? all.length + ' products deleted' : removed.product.name + ' deleted'
-    const current = home?.id === id
+    const all = [...(earlier?.removed ?? []), ...removed]
+    const text = all.length > 1 ? all.length + ' products deleted' : removed[0].product.name + ' deleted'
+    const current = home && ids.includes(home.id) ? home : undefined
     go()
     setReturned([])
-    setUndo({ text, removed: all, reference: earlier?.reference ?? (current ? id : undefined) })
+    setUndo({ text, removed: all, reference: earlier?.reference ?? current?.id })
     if (current) select(leader(rest.products, category) ?? leader(rest.products))
-    if (await write((data) => remove(data, id).data)) return
+    if (await write((data) => remove(data, ids).data)) return
     setUndo(earlier)
-    if (current) select(removed.product)
+    tick(ticked)
+    if (current) select(current)
   }
   function runUndo() {
     if (!undo) return
@@ -348,7 +358,11 @@ function App() {
         save={() => void submit(draft)}
         star={setStar}
         copy={() => go({ view: 'product', draft: copySize(draft) })}
-        remove={(id) => void removeProduct(id)}
+        select={() => {
+          close()
+          tick([draft.p.id])
+        }}
+        remove={(id) => void removeProducts([id])}
         openOther={(p) => {
           select(p)
           setUndo({ text: 'Changes discarded', task })
@@ -394,7 +408,9 @@ function App() {
         }
         open={(p) => (p.id === home?.id ? details(p) : select(p))}
         star={setStar}
-        remove={(id) => void removeProduct(id)}
+        remove={(ids) => void removeProducts(ids)}
+        ticked={ticked}
+        tick={tick}
         sortBy={(sort: Sort) => void write((data) => ({ ...data, settings: { ...data.settings, sort } }))}
         filter={(next) => {
           setFilter(next)
@@ -408,11 +424,8 @@ function App() {
         }}
         scan={() => go({ view: 'scan' })}
         type={() => go(label())}
-        settings={() => {
-          setError('')
-          setSheet('settings')
-        }}
-        offline={() => setSheet('offline')}
+        settings={() => show('settings')}
+        offline={() => show('offline')}
       />
       {undo && <UndoMessage text={undo.text} undo={runUndo} done={() => setUndo(undefined)} />}
       {task && (

@@ -82,15 +82,16 @@ describe('draft safety', () => {
   it('undoes several deletions at once, in place and with their stars', () => {
     const rows = [b, a, b].map((p) => ({ ...p, id: crypto.randomUUID(), starterId: null, barcode: '' }))
     const full = { ...data, products: [rows[0], usual, rows[1], rows[2]], starred: [usual.id, rows[2].id] }
-    const first = remove(full, usual.id)
-    const second = remove(first.data, rows[0].id)
-    const third = remove(second.data, rows[2].id)
-    expect(third.data).toMatchObject({ products: [rows[1]], starred: [] })
-    const undone = restore(third.data, [first.removed!, second.removed!, third.removed!])
+    const one = remove(full, [usual.id])
+    const { data: rest, removed } = remove(one.data, [rows[2].id, 'missing', rows[0].id])
+    expect(rest).toMatchObject({ products: [rows[1]], starred: [] })
+    expect(removed.map(({ product }) => product)).toEqual([rows[2], rows[0]])
+    const undone = restore(rest, [...one.removed, ...removed])
     expect(undone.products).toEqual(full.products)
     expect(new Set(undone.starred)).toEqual(new Set(full.starred))
-    expect(restore(full, [first.removed!])).toEqual(full)
-    expect(remove(full, 'missing')).toEqual({ data: full })
+    expect(restore(full, one.removed)).toEqual(full)
+    expect(remove(full, ['missing'])).toEqual({ data: full, removed: [] })
+    expect(remove(full, ['missing']).data).toBe(full)
   })
   it('matches effectively equivalent codes, and never names', () => {
     expect(findMatch(data, { barcode: '00012345678905' })).toBe(usual)

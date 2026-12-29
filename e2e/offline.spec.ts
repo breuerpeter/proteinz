@@ -5,6 +5,7 @@ import {
   drag,
   fillLabel,
   finishPrice,
+  hold,
   openProduct,
   openScan,
   row,
@@ -219,6 +220,10 @@ async function withReleases(
   }
 }
 
+/** 'installed' while a new release waits for this copy of the app to be idle. */
+const waitingState = (page: Page) =>
+  page.evaluate(async () => (await navigator.serviceWorker.ready).waiting?.state)
+
 test('a fresh launch picks up a new release without a button or a second launch', async ({
   page,
   context,
@@ -260,15 +265,14 @@ test('opening another copy leaves the first tab and its open product on the curr
     const second = await context.newPage()
     await second.goto(url)
     await expectReady(second)
-    const waitingState = () => page.evaluate(async () => (await navigator.serviceWorker.ready).waiting?.state)
-    await expect.poll(waitingState).toBe('installed')
+    await expect.poll(() => waitingState(page)).toBe('installed')
     await page.bringToFront()
     await expect(dialog(page)).toHaveAccessibleName('Pack 2')
     await button(page, 'Close').click()
     await expect(activeRow(page).locator('.amount')).toHaveText('€0.56')
     await expect(other).toHaveText('€0.05 more')
     await expect(second).toHaveTitle('proteinz')
-    expect(await waitingState()).toBe('installed')
+    expect(await waitingState(page)).toBe('installed')
     await page.close()
     await second.bringToFront()
     await second.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
@@ -277,7 +281,7 @@ test('opening another copy leaves the first tab and its open product on the curr
   })
 })
 
-test('a failed update changes nothing, and a valid one waits for open sheets and Undo', async ({
+test('a failed update changes nothing, and a valid one waits for open sheets, ticks and Undo', async ({
   page,
   baseURL,
 }) => {
@@ -346,6 +350,12 @@ test('a failed update changes nothing, and a valid one waits for open sheets and
     await expect(page).toHaveTitle('proteinz')
     await button(page, 'Close').click()
     await expect(button(page, 'Undo')).toHaveCount(0, { timeout: 10000 })
+    await hold(row(page, 'Pack 1'))
+    await comeBack()
+    // Time for a switch that must not start.
+    await page.waitForTimeout(300)
+    expect(await waitingState(page)).toBe('installed')
+    await button(page, 'Stop selecting').click()
     await comeBack()
     await expect(page).toHaveTitle('proteinz v2')
     await expectReady(page)

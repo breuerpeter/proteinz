@@ -14,6 +14,8 @@ A row shows only the number the list is sorted by. Earlier rows held nine facts,
 
 [Swiping](SPEC.md#row-actions) acts at once. An earlier version only revealed buttons, to protect against a thumb drifting sideways during a scroll. A distance threshold, action on release and **Undo** protect against the same mistake without a second tap. A browser confirmation interrupts every deletion to prevent a rare one. Keep both actions in the product sheet for people who never discover the gesture.
 
+[Holding a row](SPEC.md#selecting-several-products) selects several, as in a photo or mail app. Clearing out ten products one swipe at a time is tedious, but it is too rare to deserve a permanent button above the list. While it lasts, a tap means something else. Replace everything that normally answers a tap, which is the highlight, the pickers and the dock, so the shopper can see at a glance what a tap will do.
+
 **Check.** Switch from the cheapest pack to the dearest one and back. The two rows never trade places. Savings change to extra cost. Star the other pack and edit its price. The original reference stays selected even if the new price changes the order.
 
 ## 2. Group numbers by what changes them

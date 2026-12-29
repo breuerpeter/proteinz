@@ -21,7 +21,7 @@ For an integrated Pages preview, copy `.dev.vars.example` to `.dev.vars`, then r
 Use the [product decisions](DECISIONS.md) to review trade-offs and the [specification](SPEC.md) for formulas and expected values.
 
 - [Home](src/Offer.tsx) keeps the stage, the list and the dock beneath one sheet. Scan, the label form, the [keypad](src/Keypad.tsx) and the product sheet replace each other in that sheet.
-- [The list](src/Results.tsx) shows every product in view with its one ranked amount. [Row swipes](SPEC.md#row-actions) act on the swiped ID, which can differ from the selected one. The last selected product ID is a local preference outside the collection.
+- [The list](src/Results.tsx) shows every product in view with its one ranked amount. [Row swipes](SPEC.md#row-actions) act on the swiped ID, which can differ from the selected one. The last selected product ID is a local preference outside the collection. In the code, **selected** means that reference product, and the rows picked while [selecting several](SPEC.md#selecting-several-products) are **ticked**.
 - [The upgrade](src/upgrade.ts) moves packs from an unexpired trip of an earlier version into the list once. It removes the old localStorage entry only after IndexedDB has the packs.
 - Turning the [wheel](src/ProteinWheel.tsx) updates the displayed target for all rows. Releasing commits one choice. Key repeats, stars and deletions can outpace IndexedDB, so writes run one after another and each one changes the latest stored data. A failed write restores the committed state.
 - [The product sheet](src/ProductEditor.tsx) shows and edits a product. Only a new or changed price or currency sets its date. Preserve the exact original for a label-only edit.
@@ -51,7 +51,7 @@ Use [ECB publication dates](https://www.ecb.europa.eu/stats/policy_and_exchange_
 
 Open [proteinz](https://protei.nz/) online. In Android Chrome, use the menu to install the app. In iPhone Safari, use Share → Add to Home Screen → Open as Web App. Launch from the icon once online. Automated checks wait for `main[data-offline="ready"]`. On the phone verify a cold start in airplane mode.
 
-Updates load automatically on a fresh launch or when you return to the idle list. You can start working immediately, even offline. An open sheet, focused input, **Undo** message or another open copy defers the switch. An unfinished form ends when you close the app yourself.
+Updates load automatically on a fresh launch or when you return to the idle list. You can start working immediately, even offline. An open sheet, focused input, ticked product, **Undo** message or another open copy defers the switch. An unfinished form ends when you close the app yourself.
 
 Use **Settings → Export backup** to save `proteinz-YYYY-MM-DD.json` before clearing browser data. Anyone using the profile or reading the unencrypted file can see the collection. Separate devices, profiles, installed apps and preview URLs may have separate stores. To recover your data, use **Choose backup**, check the product count, export the current collection, then confirm **Restore backup**. Restoring a validated UTF-8 JSON backup replaces the collection atomically. The current size limit is 6 MiB. Unsaved edits are excluded. Backups from earlier versions restore, and each category favorite becomes a star. An earlier version of the app cannot read a new backup. There is no sync. In a temporary session, export before closing.
 
@@ -91,7 +91,7 @@ Star p01. The [browser fixture](e2e/labels.ts) also exercises loading an existin
 
 ## Vernier UI checks
 
-1. Build, run `npm run e2e -- e2e/vernier.spec.ts e2e/vernier-results.spec.ts e2e/row-actions.spec.ts e2e/visual.spec.ts` and inspect the screenshots. Check 320, 390, 430, 768 and 1440 CSS px, light and dark. Confirm a fixed pointer, unobscured Settings gear and legible selected and leading rows. Use [the worked example](SPEC.md#comparing-several-products) as the numeric reference.
+1. Build, run `npm run e2e -- e2e/vernier.spec.ts e2e/vernier-results.spec.ts e2e/row-actions.spec.ts e2e/select.spec.ts e2e/visual.spec.ts` and inspect the screenshots. Check 320, 390, 430, 768 and 1440 CSS px, light and dark. Confirm a fixed pointer, unobscured Settings gear and legible selected and leading rows. Use [the worked example](SPEC.md#comparing-several-products) as the numeric reference.
 2. With the four products visible, tap a mark and drag 150 px, which is ten grams, each way. Flick, and touch the wheel while it rolls. Use Home, End, arrows and Page keys. Cancel a drag. Expect 1–100 g in whole steps, no shelf price or limit change and no persisted change on cancellation. Reload after a successful change. The target must survive.
    At 320 px offline, set 22 g. The digits and **g** should share a baseline, with the wordmark centered below and the scale on both sides. The accessibility tree should show one heading named “22 g protein”. Switch between 1 and 100 g. The wordmark should stay in place and the amount centered, clear of both corner buttons.
 3. Switch references repeatedly. Check that **less** and **more** swap, calorie and cost directions are independent, and row boxes, numeric right edges, scroll offset and the dock stay fixed. Filter to Skyr and change the sort. The dock limit follows the category.
@@ -109,7 +109,8 @@ Use the [fixture](#saved-collection-fixture) with p02 selected and p01 starred.
 4. Delete the selected p02. The leader becomes selected. Undo restores p02 and its selection.
 5. Select a starred row between two starred rows. Its whole star turns a deeper shade, tips included. No tip of a neighboring star shows inside the highlight. Check light, dark and 320 px.
 6. Repeat both actions from the product sheet with a keyboard. Turn on reduced motion and repeat the swipes.
-7. Delete a product in a second tab, then star it in the first. Expect the list to update without bringing it back. Edit a product in both tabs. Expect a choice before the second save.
+7. Hold p01 until it ticks, then tap p03 and p02. Expect **3 selected**, no highlight and every amount in place. Swipes change nothing. Delete, then undo once. All three return and p02 is selected again. In an installed Android app the back gesture ends selecting without closing the app.
+8. Delete a product in a second tab, then star it in the first. Expect the list to update without bringing it back. Edit a product in both tabs. Expect a choice before the second save.
 
 ## Manual release checks
 

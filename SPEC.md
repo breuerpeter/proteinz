@@ -56,10 +56,22 @@ Tap any other row to change the reference in place. Tap the dock or the highligh
 |---|---|---|
 | Swipe right past 76 CSS px | Star the product, or remove its star | **Star** in the product sheet |
 | Swipe left past 40% of the row | Delete the product and offer **Undo** | **Delete** in the product sheet |
+| Hold for half a second | Tick the product and [select several](#selecting-several-products) | **Select several** in the product sheet |
 
 Act when the finger lifts. A shorter drag, a canceled gesture or a mostly vertical one changes nothing and never selects a row. Preserve vertical scrolling and keep horizontal drags on the wheel independent. The row follows the finger and shows the outcome before release.
 
 Act on the swiped row’s ID, even when another product is selected. Keep that reference, sort and category. Deleting the selected product selects the leader of the current view. **Undo** stays for 7 seconds, and for as long as it has focus. It restores the product, its star, its place in storage and the previous selection. Deletions made while the message is open share one Undo. Never show a browser confirmation for a deletion.
+
+### Selecting several products
+
+Holding a row ticks it. From then on a tap ticks or unticks a row. The number of ticked products, **Select all** and a bar with **Stop selecting** and **Delete** take the places of the two pickers and the dock. The names move aside for the ticks. Rows, amounts, stars and the scroll position stay where they are.
+
+- Swipes do nothing meanwhile, and no row is highlighted. Differences still compare with the product selected before.
+- **Select all** ticks every product in view, then changes to **Select none**.
+- **Delete** removes the ticked products at once and offers one **Undo** for all of them, like a [swipe](#row-actions). Keep the ticks after a failed write.
+- **Stop selecting**, **Escape**, the back gesture of an installed Android app, Settings and opening a sheet end it. The earlier product is selected again.
+- With one product, leave out the number and **Select several**, so its row does not move.
+- Never store ticks.
 
 ### Stars
 
@@ -116,7 +128,7 @@ One sheet shows a product and edits it. There is no separate details view or edi
 3. Cost for the target, energy and **Best value up to**.
 4. Name, category, protein and energy on the printed basis.
 5. **More** holds the other nutrients, protein quality in words, weight basis, barcode, brand, retailer, source, notes, price date and import credit.
-6. **Copy for another size** and **Delete**.
+6. **Copy for another size**, **Select several** if there are other products, and **Delete**.
 
 Show **Save** only while something differs from the stored product, and keep it reachable. Keep the field being typed in, and its error, above **Save** and the on-screen keyboard. Distinguish an empty value from an optional nutrient’s zero and an upper bound such as `<0.01`. Show errors beside the affected fields. Warn once when known energy is below 3.8 kcal per g protein, then let the shopper save. **Copy for another size** reuses the label, drops the barcode, price and identity and requires a different weight.
 
@@ -267,7 +279,7 @@ type BackupV3 = {
 ### Installation, operation and delivery
 
 1. Serve over HTTPS at [protei.nz](https://protei.nz/). Provide a standalone manifest, 192/512 px icons, maskable and Apple touch icons. Show installation help only when relevant. On Android use the supported install prompt or menu. On iPhone explain Safari → Share → Add to Home Screen → Open as Web App. Support normal tabs.
-2. Precache the complete local shell, lazy chunks, decoder, icons and category defaults. Keep API calls out of navigation fallbacks and the app shell cache. An update failure must leave the previous version usable. Apply updates automatically on launch or return to an idle list. Do not trigger an automatic reload while a sheet is open, an input has focus, a write is pending, **Undo** is offered, the session is temporary or a conflict is open. Recheck for interaction when activation completes. Defer activation while other app windows are open. Never reset IndexedDB on update.
+2. Precache the complete local shell, lazy chunks, decoder, icons and category defaults. Keep API calls out of navigation fallbacks and the app shell cache. An update failure must leave the previous version usable. Apply updates automatically on launch or return to an idle list. Do not trigger an automatic reload while a sheet is open, an input has focus, a write is pending, products are ticked, **Undo** is offered, the session is temporary or a conflict is open. Recheck for interaction when activation completes. Defer activation while other app windows are open. Never reset IndexedDB on update.
 3. Deploy with [Cloudflare Pages Git integration](https://developers.cloudflare.com/pages/configuration/git-integration/), free tier, build output `dist`. Keep the app static outside the lookup routes. For integrated builds include `{"version":1,"include":["/api/off/*"],"exclude":[]}` in dist/_routes.json and place handlers under functions/api/off. Verify [routing](https://developers.cloudflare.com/pages/functions/routing/) with an integrated local Pages preview. A static-only build must also run, offering local scan, local search and manual entry. No paid dependency, central database or live price feed.
 4. Use the public [breuerpeter/proteinz repository](https://github.com/breuerpeter/proteinz) and scope Cloudflare access to that repository. Publish the tested commit on main to the `protein-compare` project on Cloudflare Pages Free. Use the public repository URL as lookup contact. Leave unrelated DNS records and projects unchanged. Keep secrets and personal data out of Git.
 5. Run the locked install, type check, tests and build. Verify the Cloudflare branch preview before promoting an authorized release. Verify HTTPS, app assets, worker, offline launches, live integrations and the deployed commit on the canonical origin. Previews have independent storage. See [release and recovery](OPERATIONS.md).

@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react'
-import { ChevronDown, Copy, Star, Trash2 } from 'lucide-react'
+import { ChevronDown, CircleCheck, Copy, Star, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
@@ -41,6 +41,8 @@ type Props = {
   save: () => void
   star: (id: string, on: boolean) => void
   copy: () => void
+  /** Go on in the list with this product ticked. */
+  select: () => void
   remove: (id: string) => void
   openOther: (p: Product) => void
   lookup: () => void
@@ -367,6 +369,11 @@ export default function ProductEditor(props: Props) {
             <Button variant="ghost" onClick={props.copy}>
               <Copy /> Copy for another size
             </Button>
+            {others.length > 0 && (
+              <Button variant="ghost" onClick={props.select}>
+                <CircleCheck /> Select several
+              </Button>
+            )}
             <Button variant="ghost" className="danger" onClick={() => props.remove(p.id)}>
               <Trash2 /> Delete
             </Button>

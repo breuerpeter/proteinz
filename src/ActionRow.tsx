@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactNode } from 'react'
-import { Trash2 } from 'lucide-react'
+import { Check, Trash2 } from 'lucide-react'
 
 const outline =
   'M50.0 3.0L62.0 33.4L94.7 35.5L69.5 56.3L77.6 88.0L50.0 70.5L22.4 88.0L30.5 56.3L5.3 35.5L38.0 33.4Z'
@@ -28,20 +28,23 @@ type Props = {
   id: string
   starred: boolean
   selected: boolean
+  /** Picked while selecting several rows. */
+  ticked: boolean
   leads: boolean
   /** Only the first place is taller. A tied leader below it keeps its height as ties come and go. */
   tall: boolean
   children: ReactNode
 }
 
-/** The swipe surface: what a drag uncovers, the highlight, the star and the row's own button. */
-export default function ActionRow({ id, starred, selected, leads, tall, children }: Props) {
+/** The swipe surface: what a drag uncovers, the highlight, the star, the tick and the row's own button. */
+export default function ActionRow({ id, starred, selected, ticked, leads, tall, children }: Props) {
   return (
     <div
       className="row"
       data-id={id}
       data-starred={starred ? '' : undefined}
       data-selected={selected ? '' : undefined}
+      data-ticked={ticked ? '' : undefined}
       data-leads={leads ? '' : undefined}
       data-tall={tall ? '' : undefined}
     >
@@ -54,6 +57,9 @@ export default function ActionRow({ id, starred, selected, leads, tall, children
           <path className="halo" d={outline} />
           <path className="shape" d={outline} />
         </svg>
+      </span>
+      <span className="tick" aria-hidden="true">
+        <Check size={17} />
       </span>
       {children}
     </div>
