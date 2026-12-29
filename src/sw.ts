@@ -5,7 +5,9 @@ import { NavigationRoute, registerRoute } from 'workbox-routing'
 declare const self: ServiceWorkerGlobalScope
 
 const shell = new PrecacheController()
-shell.precache(self.__WB_MANIFEST)
+shell.addToCacheList(self.__WB_MANIFEST)
+// Leave out Workbox's own activation. It deletes the files of an earlier version that can still be open.
+self.addEventListener('install', shell.install)
 registerRoute(
   new NavigationRoute(
     async ({ request }) => (await shell.matchPrecache('/index.html')) ?? fetch(request),
@@ -14,6 +16,10 @@ registerRoute(
   ),
 )
 registerRoute(new PrecacheRoute(shell))
+registerRoute(
+  ({ url, sameOrigin }) => sameOrigin && url.pathname.startsWith('/static/'),
+  async ({ request }) => (await caches.match(request)) ?? fetch(request),
+)
 clientsClaim()
 
 // A worker can survive eviction of individual cache entries. Check the actual
@@ -28,25 +34,26 @@ async function ensureShell() {
   }
 }
 
+/** Older copies load their own files until they update. Drop those once a single copy of this version is open. */
+async function dropOldFiles(script: string) {
+  const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+  if (windows.length > 1 || !shell.getCacheKeyForURL(script)) return
+  const cache = await caches.open(shell.strategy.cacheName)
+  const stored = await cache.keys()
+  // An update that is arriving or waiting has put its files in the same cache.
+  if (self.registration.installing || self.registration.waiting) return
+  const current = new Set(shell.getURLsToCacheKeys().values())
+  await Promise.all(stored.filter(({ url }) => !current.has(url)).map((request) => cache.delete(request)))
+}
+
 self.addEventListener('message', (event) => {
-  if (event.data === 'REPAIR') {
-    // The sender cannot open the stored data. Nor can any other copy of its version, so none needs protection.
-    event.waitUntil(self.skipWaiting())
-  } else if (event.data === 'APPLY_UPDATE') {
-    // Activation retires old offline assets. An open tab may still need them.
-    const sender = event.source
-    if (!sender || !('id' in sender)) return
-    event.waitUntil(
-      self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windows) => {
-        if (windows.length === 1 && windows[0].id === sender.id) return self.skipWaiting()
-      }),
-    )
-  } else if (event.data === 'CHECK_SHELL') {
+  if (event.data === 'APPLY_UPDATE') event.waitUntil(self.skipWaiting())
+  else if (event.data === 'CHECK_SHELL') {
     event.waitUntil(
       ensureShell().then(
         () => event.ports[0].postMessage(true),
         () => event.ports[0].postMessage(false),
       ),
     )
-  }
+  } else if (event.data?.type === 'DROP_OLD_FILES') event.waitUntil(dropOldFiles(event.data.script))
 })

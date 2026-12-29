@@ -12,12 +12,33 @@ export async function withReleases(
   head = '',
 ) {
   let release: Release = 'initial'
-  // Give the second release a visible marker and the matching Workbox revision and integrity.
-  const original = await (await fetch(baseURL)).text()
-  const updated = original.replace('</title>', ' v2</title>' + head)
-  const digest = (html: string) => createHash('sha384').update(html).digest('base64')
+  const read = async (path: string) => (await fetch(baseURL + path)).text()
+  const digest = (content: string) => createHash('sha384').update(content).digest('base64')
+  const worker = await read('/sw.js')
+  // Like a real release, the second one has its own name for every script, and the old names are gone from
+  // the server. It also has a visible marker, and the matching Workbox revision and integrity.
+  const names = [...new Set(worker.match(/(?<=static\/)[\w.-]+\.js/g))]
+  const rename = (content: string) =>
+    names.reduce((text, name) => text.replaceAll(name, 'v2-' + name), content)
+  const original = await read('/')
+  const updated = rename(original).replace('</title>', () => ' v2</title>' + head)
+  const scripts = new Map<string, string>()
+  let updatedWorker = rename(worker)
+    .replace(digest(original), digest(updated))
+    .replace(/"revision":"[^"]+","url":"index.html"/, '"revision":"v2","url":"index.html"')
+  for (const name of names) {
+    const before = await read('/static/' + name)
+    const after = rename(before)
+    scripts.set('/static/v2-' + name, after)
+    updatedWorker = updatedWorker.replace(digest(before), digest(after))
+  }
   const server = createServer(async (req, res) => {
     const path = req.url ?? '/'
+    if (release === 'valid' && /^\/static\/.*\.js$/.test(path)) {
+      const script = scripts.get(path)
+      res.writeHead(script ? 200 : 404, { 'content-type': 'text/javascript', 'cache-control': 'no-store' })
+      return res.end(script)
+    }
     const upstream = await fetch(baseURL + path)
     res.writeHead(upstream.status, {
       'content-type': upstream.headers.get('content-type') ?? 'application/octet-stream',
@@ -26,13 +47,7 @@ export async function withReleases(
     if (path === '/sw.js') {
       const source = await upstream.text()
       if (release === 'broken') res.end(source.replace('maskable.png', 'missing-upgrade.png'))
-      else if (release === 'valid') {
-        res.end(
-          source
-            .replace(digest(original), digest(updated))
-            .replace(/"revision":"[^"]+","url":"index.html"/, '"revision":"v2","url":"index.html"'),
-        )
-      } else res.end(source)
+      else res.end(release === 'valid' ? updatedWorker : source)
     } else if (release === 'valid' && (path === '/' || path === '/index.html')) {
       res.end(updated)
     } else if (path === '/maskable.png' && release === 'damaged') {

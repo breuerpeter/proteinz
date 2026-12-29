@@ -7,7 +7,8 @@ export function useOffline(isIdleHome: () => boolean, stuck: boolean) {
   const [status, setStatus] = useState<'pending' | 'ready' | 'failed'>('pending')
   // User input closes the launch window. Only reopening on an idle home screen can rearm it.
   const interacted = useRef(false)
-  const upgrading = useRef<ServiceWorker>(undefined)
+  // A newer worker has taken over, so a reload brings its version.
+  const outdated = useRef(false)
   const canResume = useEffectEvent(isIdleHome)
 
   useEffect(() => {
@@ -27,7 +28,7 @@ export function useOffline(isIdleHome: () => boolean, stuck: boolean) {
       window.addEventListener(event, protectSession, { signal, capture: true })
     }
     const canSwitch = () => (stuck || (!interacted.current && !document.hidden)) && !signal.aborted
-    const controlled = !!sw.controller
+    let controlled = !!sw.controller
     let port: MessagePort | undefined
     const fail = () => {
       if (signal.aborted) return
@@ -45,7 +46,7 @@ export function useOffline(isIdleHome: () => boolean, stuck: boolean) {
         return
       }
       // Input can start between asking for activation and getting control.
-      if (active === upgrading.current && canSwitch()) {
+      if (outdated.current && canSwitch()) {
         location.reload()
         return
       }
@@ -56,6 +57,7 @@ export function useOffline(isIdleHome: () => boolean, stuck: boolean) {
         if (signal.aborted || active !== sw.controller) return
         clearTimeout(timer)
         setStatus(data === true ? 'ready' : 'failed')
+        if (data === true) active.postMessage({ type: 'DROP_OLD_FILES', script: import.meta.url })
         port?.close()
       }
       active.postMessage('CHECK_SHELL', [channel.port2])
@@ -64,8 +66,9 @@ export function useOffline(isIdleHome: () => boolean, stuck: boolean) {
     sw.addEventListener(
       'controllerchange',
       () => {
-        // Another copy can finish the update first.
-        if (stuck && controlled) upgrading.current = sw.controller ?? undefined
+        // The first worker belongs to the version that installed it. This or another copy asked for any later one.
+        if (controlled) outdated.current = true
+        controlled = true
         verify()
       },
       { signal },
@@ -77,9 +80,7 @@ export function useOffline(isIdleHome: () => boolean, stuck: boolean) {
       .then((reg) => {
         if (signal.aborted) return
         const applyAtLaunch = () => {
-          if (!canSwitch() || !sw.controller || !reg.waiting) return
-          upgrading.current = reg.waiting
-          reg.waiting.postMessage(stuck ? 'REPAIR' : 'APPLY_UPDATE')
+          if (canSwitch() && sw.controller) reg.waiting?.postMessage('APPLY_UPDATE')
         }
         const watch = () => {
           const worker = reg.installing
@@ -113,7 +114,7 @@ export function useOffline(isIdleHome: () => boolean, stuck: boolean) {
           () => {
             if (document.hidden || !(stuck || canResume())) return
             interacted.current = false
-            if (upgrading.current && sw.controller === upgrading.current) verify()
+            if (outdated.current) verify()
             else check()
           },
           { signal },

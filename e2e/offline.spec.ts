@@ -6,7 +6,6 @@ import {
   fillLabel,
   finishPrice,
   hold,
-  openProduct,
   openScan,
   row,
   rows,
@@ -239,7 +238,20 @@ test('an update at launch neither interrupts nor loses a shared link', async ({ 
   })
 })
 
-test('opening another copy leaves the first tab and its open product on the current release', async ({
+/** The scripts that this device keeps, by name. */
+const keptScripts = (page: Page) =>
+  page.evaluate(async () => {
+    const names = []
+    for (const key of await caches.keys())
+      for (const { url } of await (await caches.open(key)).keys())
+        if (url.endsWith('.js')) names.push(new URL(url).pathname)
+    return names.sort()
+  })
+/** Resolves for a script that the page can run. The scanner is loaded this way when it first opens. */
+const load = (page: Page, script: string) =>
+  page.evaluate((path) => import(path).then(() => 'loaded').catch(String), script)
+
+test('each copy updates by itself, and one with an unsaved price keeps working until it is saved', async ({
   page,
   context,
   baseURL,
@@ -248,27 +260,55 @@ test('opening another copy leaves the first tab and its open product on the curr
     await page.goto(url)
     await expectReady(page)
     await saveLabel(page)
-    await addPack(page, '49.5', '110')
-    const other = row(page, 'Pack 1').locator('.gap')
-    await expect(other).toHaveText('€0.05 more')
-    await openProduct(page)
+    const before = await keptScripts(page)
+    await submitCode(page, code)
+    await typePrice(page, '99')
     deploy('valid')
     const second = await context.newPage()
     await second.goto(url)
+    await expect(second).toHaveTitle('proteinz v2', { timeout: 10000 })
     await expectReady(second)
-    await expect.poll(() => waitingState(page)).toBe('installed')
-    await page.bringToFront()
-    await expect(dialog(page)).toHaveAccessibleName('Pack 2')
-    await button(page, 'Close').click()
-    await expect(activeRow(page).locator('.amount')).toHaveText('€0.56')
-    await expect(other).toHaveText('€0.05 more')
-    await expect(second).toHaveTitle('proteinz')
-    expect(await waitingState(page)).toBe('installed')
-    await page.close()
-    await second.bringToFront()
+    // The first copy neither moves nor loses anything, and can still open its own scanner offline.
+    await comeBack(page)
+    await expect(page.locator('.till')).toHaveText('€0.99')
+    await expect(page).toHaveTitle('proteinz')
+    await context.setOffline(true)
+    expect(await Promise.all(before.map((script) => load(page, script)))).toEqual(before.map(() => 'loaded'))
+    await button(page, 'Done').click()
+    await expect(shelf(page)).toHaveText('€0.99 · 500 g')
     await comeBack(second)
-    await expect(second).toHaveTitle('proteinz v2')
-    await expectReady(second)
+    await expect(shelf(second)).toHaveText('€0.99 · 500 g')
+    await comeBack(page)
+    await expect(page).toHaveTitle('proteinz v2')
+    await expect(shelf(page)).toHaveText('€0.99 · 500 g')
+    // Nothing needs the old files any more once a single updated copy is open.
+    expect(await keptScripts(page)).toEqual(expect.arrayContaining(before))
+    await second.close()
+    await page.reload()
+    await expectReady(page)
+    await expect
+      .poll(() => keptScripts(page))
+      .toEqual(before.map((script) => script.replace('/static/', '/static/v2-')).sort())
+  })
+})
+
+test('a copy opened in the background keeps a waiting update complete', async ({ page, baseURL }) => {
+  await withReleases(baseURL!, async (url, deploy) => {
+    await page.goto(url)
+    await expectReady(page)
+    await openScan(page)
+    deploy('valid')
+    await page.evaluate(async () => void (await (await navigator.serviceWorker.ready).update()))
+    await expect.poll(() => waitingState(page)).toBe('installed')
+    const kept = await keptScripts(page)
+    // Nobody sees a hidden page, so its launch leaves the update waiting.
+    await page.addInitScript(() => Object.defineProperty(document, 'hidden', { value: true, writable: true }))
+    await page.reload()
+    await expectReady(page)
+    // Time for a deletion that must not start.
+    await page.waitForTimeout(300)
+    expect(await waitingState(page)).toBe('installed')
+    expect(await keptScripts(page)).toEqual(kept)
   })
 })
 
