@@ -410,9 +410,6 @@ for (const activated of [false, true])
         await second.goto(url)
         await expect(second).toHaveTitle('proteinz v2', { timeout: 10000 })
         await second.close()
-      } else {
-        await page.evaluate(async () => void (await (await navigator.serviceWorker.ready).update()))
-        await expect.poll(() => tookOver(page)).toBe(true)
       }
       await page.evaluate(() =>
         window.addEventListener(

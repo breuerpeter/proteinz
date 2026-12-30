@@ -31,8 +31,7 @@ type Props = {
   write: Write
   reset: () => void
   temporary: boolean
-  notice: ReactNode
-  problem: ReactNode
+  failure: string
 }
 export const chooseCurrency = (data: Data, currency: Currency): Data => ({
   ...data,
@@ -78,8 +77,7 @@ export default function Settings({
   write,
   reset,
   temporary,
-  notice,
-  problem,
+  failure,
   rates,
   retryOffline,
   update,
@@ -95,12 +93,13 @@ export default function Settings({
           : 'Delete all products, stars and settings from this device?') + ' This cannot be undone.',
       ) &&
       (await write(() => next))
-    )
+    ) {
       reset()
+    }
   }
   return (
-    <Sheet title="Settings" notice={notice} close={close}>
-      {problem}
+    <Sheet title="Settings" close={close}>
+      {failure && <p role="alert">{failure}</p>}
       {retryOffline && (
         <div className="notice">
           Offline setup incomplete.

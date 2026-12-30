@@ -6,17 +6,15 @@ import {
   backup,
   drag,
   failNextWrite,
-  openLabel,
-  openProduct,
+  openScan,
   restore,
   row,
   rows,
-  submitCode,
   typePrice,
 } from './labels'
 import { button, comeBack, dialog, expectReady, expectUncovered, field, prompts, wheel } from './navigation'
 import { withReleases } from './releases'
-import { another, linkTo, receive, waiting } from './shared-link'
+import { another, linkTo, offer, receive } from './shared-link'
 
 type Row = { schemaVersion: number; revision: number; data: { products: object[] } }
 const released = (version: number): Row =>
@@ -165,61 +163,59 @@ test('offline the app asks for a connection, then updates as soon as there is on
   )
 })
 
-test('an open list that another copy has moved on says so, and updates on the next return', async ({
-  page,
-  baseURL,
-}) => {
-  await withReleases(
-    baseURL!,
-    async (url, deploy) => {
-      await page.goto(url)
-      await expectReady(page)
-      await record(page, 'collection', released(3))
-      await page.reload()
-      await expect(rows(page)).toHaveCount(3)
-      await field(page, 'Rank by').focus()
-      await record(page, 'collection', newer)
-      deploy('valid')
-      // A list in use never reloads by itself, not even while nothing but a picker has the focus.
-      await page.evaluate(() => window.dispatchEvent(new Event('focus')))
-      const alert = page.getByRole('alert')
-      await expect(alert).toContainText('proteinz was updated in another window')
-      await comeBack(page)
-      await page.waitForTimeout(1500)
-      await expect(page).toHaveTitle('proteinz')
-      await expect(alert.getByRole('button', { name: 'Reload' })).toBeVisible()
-      await field(page, 'Rank by').blur()
-      await comeBack(page)
-      await expect(page).toHaveTitle('proteinz v2', { timeout: 10000 })
-      await expect(rows(page)).toHaveCount(3)
-    },
-    { head: readsNewer },
-  )
-})
-
-test('an earlier failed write never holds up the update to newer data', async ({ page, baseURL }) => {
-  await withReleases(
-    baseURL!,
-    async (url, deploy) => {
-      await page.goto(url)
-      await expectReady(page)
-      await record(page, 'collection', released(3))
-      await page.reload()
-      await failNextWrite(page)
-      await drag(row(page, 'Protein bars'), 100)
-      const alert = page.getByRole('alert')
-      await expect(alert).toContainText('Storage full')
-      await record(page, 'collection', newer)
-      await comeBack(page)
-      await expect(alert).toContainText('proteinz was updated in another window')
-      deploy('valid')
-      await comeBack(page)
-      await expect(page).toHaveTitle('proteinz v2', { timeout: 10000 })
-      await expect(rows(page)).toHaveCount(3)
-    },
-    { head: readsNewer },
-  )
-})
+/** What an older copy can be busy with while another one updates and changes the stored list. */
+const activities: Record<string, (page: Page) => Promise<void>> = {
+  'an idle list': async () => {},
+  'an earlier failed write': async (page) => {
+    await failNextWrite(page)
+    await drag(row(page, 'Skyr Natur'), 100)
+    await expect(page.getByRole('alert')).toContainText('Storage full')
+  },
+  'an unsaved price': async (page) => {
+    await row(page, 'Protein bars').click()
+    await page.locator('.dock-product').click()
+    await typePrice(page, '99')
+  },
+  'the scanner': (page) => openScan(page),
+  'a shared link': async (page) => {
+    await receive(page, new URL(linkTo(another('Shared skyr')), page.url()).href)
+    await expect(offer(page)).toBeVisible()
+  },
+}
+for (const [activity, start] of Object.entries(activities))
+  for (const activated of [true, false])
+    test(`an open copy with ${activity} updates by itself once its data is newer, ${activated ? 'with' : 'without'} the new version active`, async ({
+      page,
+      context,
+      baseURL,
+    }) => {
+      await withReleases(
+        baseURL!,
+        async (url, deploy) => {
+          await page.goto(url)
+          await expectReady(page)
+          await record(page, 'collection', released(3))
+          await page.reload()
+          await expect(rows(page)).toHaveCount(3)
+          await start(page)
+          deploy('valid')
+          if (activated) {
+            const second = await context.newPage()
+            await second.goto(url)
+            await expect(second).toHaveTitle('proteinz v2', { timeout: 10000 })
+            await second.close()
+          }
+          await record(page, 'collection', newer)
+          await comeBack(page)
+          await expect(page).toHaveTitle('proteinz v2', { timeout: 10000 })
+          await expect(rows(page)).toHaveCount(3)
+          expect((await record(page, 'collection'))?.revision).toBe(newer.revision)
+          // The link is still in the address, so the later version offers its products again.
+          await expect(dialog(page)).toHaveCount(activity === 'a shared link' ? 1 : 0)
+        },
+        { head: readsNewer },
+      )
+    })
 
 test('a reload through a version that cannot open the data keeps the place in the list', async ({
   page,
@@ -242,7 +238,6 @@ test('a reload through a version that cannot open the data keeps the place in th
         revision: 99,
       })
       await comeBack(page)
-      await page.getByRole('alert').getByRole('button', { name: 'Reload' }).click()
       await expect(unopened(page)).toBeVisible()
       deploy('valid')
       await comeBack(page)
@@ -289,7 +284,6 @@ for (const reason of ['the shopper starts one', 'storage is blocked'])
           revision: 99,
         })
         await comeBack(page)
-        await page.getByRole('alert').getByRole('button', { name: 'Reload' }).click()
         if (reason === 'the shopper starts one') await button(page, 'Start an empty list for now').click()
         await expect(
           page.getByText(/New ones last only in this tab|products last only in this tab/),
@@ -364,90 +358,9 @@ test('a tap while the products open never holds up the update that they need', a
   )
 })
 
-test('the offline sheet says at once that nothing can be saved any more', async ({ page, context }) => {
-  await page.goto('/')
-  await expectReady(page)
-  await record(page, 'collection', released(3))
-  await page.reload()
-  await expect(rows(page)).toHaveCount(3)
-  await context.setOffline(true)
-  await button(page, 'Offline').click()
-  await expect(dialog(page)).toContainText('new labels all work')
-  await record(page, 'collection', newer)
-  await comeBack(page)
-  const alert = dialog(page).getByRole('alert')
-  await expect(alert).toContainText('proteinz was updated in another window')
-  await expect(alert.getByRole('button', { name: 'Reload' })).toBeVisible()
-  await expect(dialog(page)).not.toContainText('new labels all work')
-})
-
-const sheets: Record<string, (page: Page) => Promise<void>> = {
-  'the scanner during a lookup': async (page) => {
-    await page.route('**/api/off/product', () => {})
-    await submitCode(page, '012345678905')
-    await expect(dialog(page).getByRole('status')).toContainText('Looking up')
-  },
-  'a label with a shared link waiting': async (page) => {
-    await openLabel(page)
-    await dialog(page)
-      .getByLabel(/^Protein/)
-      .fill('21')
-    await receive(page, linkTo(another('Shared skyr')))
-    await expect(waiting(page)).toBeVisible()
-  },
-  'a price': async (page) => {
-    await row(page, 'Protein bars').click()
-    await page.locator('.dock-product').click()
-    await typePrice(page, '99')
-  },
-  'a product without changes': async (page) => {
-    await row(page, 'Skyr Natur').click()
-    await openProduct(page)
-  },
-  'a broken shared link': async (page) => {
-    await receive(page, linkTo(another('Shared skyr')).slice(0, -4))
-    await expect(dialog(page).getByRole('alert')).toContainText('incomplete or damaged')
-  },
-  Settings: async (page) => {
-    await button(page, 'Settings').click()
-    await button(page, 'Reset personal data').scrollIntoViewIfNeeded()
-  },
-}
-for (const [sheet, open] of Object.entries(sheets))
-  test('nothing comes before the message about newer data in ' + sheet, async ({ page }) => {
-    await page.setViewportSize({ width: 320, height: 568 })
-    await page.goto('/')
-    await expectReady(page)
-    await record(page, 'collection', released(3))
-    await page.reload()
-    await expect(rows(page)).toHaveCount(3)
-    await open(page)
-    await record(page, 'collection', newer)
-    await comeBack(page)
-    const messages = dialog(page).locator('[role="alert"], [role="status"], .notice')
-    await expect(messages.first()).toContainText('proteinz was updated in another window')
-    await expect(waiting(page)).toHaveCount(0)
-    await expectUncovered(messages.first().getByRole('button', { name: 'Reload' }))
-    await expectUncovered(button(page, 'Close'))
-  })
-
-test('Enter in a label never reloads onto newer data', async ({ page }) => {
-  await page.goto('/')
-  await expectReady(page)
-  await openLabel(page)
-  const protein = dialog(page).getByLabel(/^Protein/)
-  await protein.fill('21')
-  await record(page, 'collection', newer)
-  await comeBack(page)
-  await expect(dialog(page).getByRole('alert')).toContainText('proteinz was updated in another window')
-  await page.evaluate(() => Object.assign(window, { same: true }))
-  await protein.press('Enter')
-  // Time for a reload that must not start.
-  await page.waitForTimeout(500)
-  expect(await page.evaluate(() => 'same' in window)).toBe(true)
-})
-
-test('a change that meets a newer version while it is retried asks for a reload', async ({ page }) => {
+test('a change that meets newer data while it is retried launches the app again, and only once', async ({
+  page,
+}) => {
   await page.goto('/')
   await expectReady(page)
   await record(page, 'collection', released(3))
@@ -462,31 +375,13 @@ test('a change that meets a newer version while it is retried asks for a reload'
       return get.call(this, key)
     }
   }, newer)
+  let launches = 0
+  page.on('load', () => launches++)
   await drag(row(page, 'Protein bars'), 100)
-  await expect(page.getByRole('alert')).toContainText('proteinz was updated in another window')
+  await expect(unopened(page)).toBeVisible()
+  await page.waitForTimeout(500)
+  expect(launches).toBe(1)
   expect(await record(page, 'collection')).toEqual(newer)
-})
-
-test('newer data outranks a conflict with another copy', async ({ page }) => {
-  await page.goto('/')
-  await expectReady(page)
-  await record(page, 'collection', released(3))
-  await page.reload()
-  await row(page, 'Protein bars').click()
-  await page.locator('.dock-product').click()
-  await typePrice(page, '99')
-  const changed = released(3)
-  const products = changed.data.products as { name: string; priceCents: number }[]
-  products.find(({ name }) => name === 'Protein bars')!.priceCents = 555
-  await record(page, 'collection', { ...changed, revision: 5 })
-  await comeBack(page)
-  const alert = dialog(page).getByRole('alert')
-  await expect(alert).toContainText('This product changed in another tab')
-  await record(page, 'collection', newer)
-  await comeBack(page)
-  await expect(alert).toHaveCount(1)
-  await expect(alert).toContainText('proteinz was updated in another window')
-  await expect(page.locator('.till')).toHaveText('€0.99')
 })
 
 test('without offline support the screen without products never claims to have looked for an update', async ({
@@ -504,49 +399,6 @@ test('without offline support the screen without products never claims to have l
     'This browser can’t check for updates. Open proteinz again later to get one.',
   )
 })
-
-for (const activated of [false, true])
-  test(`an unsaved price stays until the shopper reloads, ${activated ? 'with' : 'without'} the new version active`, async ({
-    page,
-    context,
-    baseURL,
-  }) => {
-    await withReleases(
-      baseURL!,
-      async (url, deploy) => {
-        await page.goto(url)
-        await expectReady(page)
-        await record(page, 'collection', released(3))
-        await page.reload()
-        // The selected product has a price, so its sheet opens first.
-        await row(page, 'Protein bars').click()
-        await page.locator('.dock-product').click()
-        await typePrice(page, '99')
-        deploy('valid')
-        if (activated) {
-          const second = await context.newPage()
-          await second.goto(url)
-          await expect(second).toHaveTitle('proteinz v2', { timeout: 10000 })
-          await second.close()
-        }
-        await record(page, 'collection', newer)
-        await comeBack(page)
-        const alert = dialog(page).getByRole('alert')
-        await expect(alert).toContainText('proteinz was updated in another window')
-        // Time for an update that must not start.
-        await page.waitForTimeout(1500)
-        await button(page, 'Done').click()
-        await expect(page.locator('.till')).toHaveText('€0.99')
-        await expect(alert).toHaveCount(1)
-        await expect(page).toHaveTitle('proteinz')
-        expect(await record(page, 'collection')).toEqual(newer)
-        await alert.getByRole('button', { name: 'Reload' }).click()
-        await expect(page).toHaveTitle('proteinz v2', { timeout: 10000 })
-        await expect(rows(page)).toHaveCount(3)
-      },
-      { head: readsNewer },
-    )
-  })
 
 for (const [width, height] of [
   [320, 568],

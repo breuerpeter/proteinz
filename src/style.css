@@ -283,19 +283,6 @@ dialog::backdrop {
   grid-template-rows: auto minmax(0, 1fr) auto;
   padding-bottom: env(safe-area-inset-bottom);
 }
-/* A message above the sheet's own content takes its space from that content. */
-dialog[open]:has(> .notice) {
-  display: flex;
-  flex-direction: column;
-}
-dialog > .notice {
-  flex: none;
-  margin: 12px 12px 0;
-}
-dialog > .notice ~ * {
-  flex: 0 1 auto;
-  min-height: 0;
-}
 .sheet-head {
   display: flex;
   align-items: center;
