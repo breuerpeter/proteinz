@@ -12,6 +12,8 @@ export const offCode = (url: string) =>
 export const sourceCode = ({ url, origins }: Product) => (origins.url === 'Edited' ? '' : offCode(url))
 export type Hit = { code: string; name: string; brand: string; quantity: string }
 type Row = Record<string, unknown>
+/** The provider answered and does not know the barcode. Any other failure says nothing about the code. */
+export class NotFound extends Error {}
 const unavailable = 'Online lookup unavailable. Enter the label manually.'
 const cooldown = { product: 0, search: 0 }
 
@@ -59,7 +61,7 @@ async function post(
     signal.throwIfAborted()
     if (controller.signal.aborted || response?.status === 504)
       throw new Error('Lookup timed out. Enter the label manually.')
-    if (response?.status === 404) throw new Error('No match. Enter the label manually.')
+    if (response?.status === 404) throw new NotFound('No match. Enter the label manually.')
     if (!data) throw new Error(unavailable)
     return object(data)
   } finally {
@@ -216,7 +218,8 @@ export async function lookupOff(code: string, signal: AbortSignal) {
   const data = await post('product', { code }, signal, languages)
   const row = object(data.product)
   const { code: result, name, brand } = identify(row, languages).hit
-  if (canonical(result) !== canonical(code)) throw new Error('No matching barcode. Enter the label manually.')
+  if (canonical(result) !== canonical(code))
+    throw new NotFound('No matching barcode. Enter the label manually.')
   const { category, drained } = categoryHint(name, row.categories_tags)
   const product: Partial<Product> = {
     barcode: code,

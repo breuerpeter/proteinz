@@ -603,6 +603,27 @@ dialog[data-view='scan'] {
 .hits > [data-variant='link'] {
   padding-inline: 0;
 }
+.scan-status b {
+  display: block;
+  margin: 6px 0 14px;
+  font-size: 29px;
+  line-height: 38px;
+  font-weight: 720;
+  white-space: nowrap;
+}
+.scan-answers {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 20px;
+}
+.scan-answers button {
+  height: 54px;
+  padding-inline: 12px;
+  border-radius: 18px;
+  font-size: 16px;
+  font-weight: 620;
+}
 .scan-form {
   padding: 12px 16px 0;
   background: #141a2e;

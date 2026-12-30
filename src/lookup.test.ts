@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { canonical, providerCode, validGTIN } from './gtin'
-import { lookupOff, searchOff } from './lookup'
+import { canonical, printed, providerCode, validGTIN } from './gtin'
+import { lookupOff, NotFound, searchOff } from './lookup'
 import { onRequest } from '../functions/api/off/[operation]'
 
 describe('barcode formats', () => {
@@ -18,6 +18,11 @@ describe('barcode formats', () => {
     expect(providerCode('034000470693')).toBe('0034000470693')
     expect(providerCode('00000096385074')).toBe('96385074')
     expect(providerCode('10012345000017')).toBe('10012345000017')
+  })
+  it('groups the digits as a pack prints them', () => {
+    expect(printed('3017620422003')).toBe('3 017620 422003')
+    expect(printed('034000470693')).toBe('0 34000 47069 3')
+    expect(printed('96385074')).toBe('9638 5074')
   })
 })
 
@@ -233,6 +238,14 @@ describe('lookups', () => {
     await expect(lookupOff(code, signal)).rejects.toThrow()
     vi.stubGlobal('fetch', async () => new Response('<html>'))
     await expect(lookupOff(code, signal)).rejects.toThrow(/manual/i)
+  })
+  it('tells an unknown barcode from a lookup that failed', async () => {
+    vi.stubGlobal('fetch', async () => new Response('{}', { status: 404 }))
+    await expect(lookupOff(code, signal)).rejects.toBeInstanceOf(NotFound)
+    // An answer about another product says nothing about this barcode either.
+    await expect(importLabel({ code: '3017620422003' })).rejects.toBeInstanceOf(NotFound)
+    vi.stubGlobal('fetch', async () => new Response('{}', { status: 502 }))
+    await expect(lookupOff(code, signal)).rejects.not.toBeInstanceOf(NotFound)
   })
   it('times out a stranded lookup', async () => {
     vi.useFakeTimers()

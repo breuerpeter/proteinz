@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Item } from '@/components/ui/item'
 import { useExchange } from './exchange'
-import { validGTIN } from './gtin'
+import { printed, validGTIN } from './gtin'
 import { packSize } from './label'
 import { searchOff, type Hit } from './lookup'
 import type { Data, Product } from './model'
@@ -18,15 +18,19 @@ type Props = {
   online: boolean
   /** The barcode being looked up. */
   pending?: string
+  /** A scanned barcode that was not found. The camera can have misread it. */
+  check?: string
   problem: ReactNode
   choose: (p: Product) => void
-  code: (barcode: string) => void
+  code: (barcode: string, scanned?: boolean) => void
+  confirm: () => void
   type: () => void
-  cancel: () => void
+  scan: () => void
   close: () => void
 }
 
-export default function Scan({ data, online, pending, problem, choose, code, type, cancel, close }: Props) {
+export default function Scan(props: Props) {
+  const { data, online, pending, check, problem, choose, code, confirm, type, scan, close } = props
   const fx = useExchange()
   const heading = useRef<HTMLHeadingElement>(null)
   const field = useRef<HTMLInputElement>(null)
@@ -92,7 +96,7 @@ export default function Scan({ data, online, pending, problem, choose, code, typ
         {pending ? (
           <div className="scan-status">
             <p role="status">Looking up {pending}…</p>
-            <Button variant="link" onClick={cancel}>
+            <Button variant="link" onClick={scan}>
               Cancel
             </Button>
           </div>
@@ -156,13 +160,27 @@ export default function Scan({ data, online, pending, problem, choose, code, typ
               </Button>
             )}
           </div>
+        ) : check ? (
+          <div className="scan-status">
+            <p role="status">
+              No product found for <b>{printed(check)}</b> Is this the number on the pack?
+            </p>
+            <div className="scan-answers">
+              <Button variant="secondary" onClick={scan}>
+                No, scan again
+              </Button>
+              <Button variant="secondary" onClick={confirm}>
+                Yes
+              </Button>
+            </div>
+          </div>
         ) : denied ? (
           <p className="scan-status" role="status">
             Camera unavailable
           </p>
         ) : (
           <>
-            <Scanner onCode={code} onUnavailable={() => setDenied(true)} />
+            <Scanner onCode={(barcode) => code(barcode, true)} onUnavailable={() => setDenied(true)} />
             <span className="scan-frame" aria-hidden="true" />
             <p className="scan-tip">Point at the barcode</p>
           </>

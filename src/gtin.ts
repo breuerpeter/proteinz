@@ -11,6 +11,14 @@ export function canonical(code: string): string {
   return validGTIN(code) ? code.padStart(14, '0') : ''
 }
 
+/** The digits in the groups that a pack prints below the bars. */
+export function printed(code: string): string {
+  return code
+    .replace(/^(\d)(\d{6})(\d{6})$/, '$1 $2 $3')
+    .replace(/^(\d)(\d{5})(\d{5})(\d)$/, '$1 $2 $3 $4')
+    .replace(/^(\d{4})(\d{4})$/, '$1 $2')
+}
+
 // OFF stores a normalized representation. Never replace the shopper's code with this.
 export function providerCode(code: string): string {
   const digits = canonical(code).replace(/^0+/, '')

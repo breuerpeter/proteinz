@@ -21,7 +21,7 @@ import {
 import { ExchangeContext, useRates } from './exchange'
 import Keypad from './Keypad'
 import { nextPackName } from './label'
-import { lookupOff } from './lookup'
+import { lookupOff, NotFound } from './lookup'
 import { listing } from './math'
 import { blank, type Data, type Product, type Sort } from './model'
 import { useOffline } from './offline'
@@ -66,7 +66,8 @@ const persist = () => void navigator.storage?.persist?.().catch(() => false)
 const reveal = (message: HTMLElement | null) => message?.scrollIntoView({ block: 'nearest' })
 
 type Task =
-  | { view: 'scan'; pending?: Draft }
+  // A barcode is looked up, or it was not found and the shopper checks it.
+  | { view: 'scan'; pending?: Draft; check?: string }
   | { view: 'label'; entry: Entry; barcode: string; note?: string }
   | { view: 'price'; draft: Draft; back?: Task }
   | { view: 'product'; draft: Draft }
@@ -356,7 +357,7 @@ function App() {
     })
   }
 
-  async function lookup(draft: Draft, scanned: boolean) {
+  async function lookup(draft: Draft, from: 'camera' | 'field' | 'product') {
     request.current?.abort()
     const controller = new AbortController()
     const { signal } = controller
@@ -366,19 +367,21 @@ function App() {
       const { product, warning } = await lookupOff(draft.p.barcode, signal)
       if (signal.aborted) return
       const next = { ...fill(draft, product, data!.categories), warning }
-      if (scanned && complete(next, data!.categories) && !lowEnergy(next.p))
+      if (from !== 'product' && complete(next, data!.categories) && !lowEnergy(next.p))
         setTask({ view: 'price', draft: next })
       else setTask({ view: 'product', draft: { ...next, changed: true } })
     } catch (e) {
       if (signal.aborted) return
       const { message } = e as Error
-      if (scanned) setTask(label(draft.p.barcode, message))
-      else setTask({ view: 'product', draft: { ...draft, warning: message } })
+      const { barcode } = draft.p
+      if (from === 'product') setTask({ view: 'product', draft: { ...draft, warning: message } })
+      else if (from === 'camera' && e instanceof NotFound) setTask({ view: 'scan', check: barcode })
+      else setTask(label(barcode, message))
     } finally {
       if (!signal.aborted) setLoading(false)
     }
   }
-  function useCode(barcode: string) {
+  function useCode(barcode: string, scanned = false) {
     const known = findMatch(data!, { barcode })
     if (known) {
       select(known)
@@ -387,7 +390,7 @@ function App() {
     if (!online) return go(label(barcode, 'You are offline, so copy the label.'))
     const draft = start({ ...blank(), barcode, priceCurrency: settings.currency })
     go({ view: 'scan', pending: draft })
-    void lookup(draft, true)
+    void lookup(draft, scanned ? 'camera' : 'field')
   }
 
   function edit(draft: Draft) {
@@ -431,14 +434,16 @@ function App() {
           data={data!}
           online={online}
           pending={task.pending?.p.barcode}
+          check={task.check}
           problem={failure}
           choose={(p) => {
             select(p)
             go()
           }}
           code={useCode}
+          confirm={() => go(label(task.check))}
           type={() => go(label(task.pending?.p.barcode))}
-          cancel={() => go({ view: 'scan' })}
+          scan={() => go({ view: 'scan' })}
           close={close}
         />
       )
@@ -514,7 +519,7 @@ function App() {
           setUndo({ text: 'Changes discarded', task })
           go({ view: 'product', draft: start(p, p) })
         }}
-        lookup={() => void lookup(draft, false)}
+        lookup={() => void lookup(draft, 'product')}
       />
     )
   }

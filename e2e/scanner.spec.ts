@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
+import { camera } from './camera'
 import { activeRow, addPack, fillLabel, finishPrice, openScan, rows } from './labels'
-import { button, dialog, expectReady, field } from './navigation'
+import { button, dialog, expectReady, expectUncovered, field, prompts, stored } from './navigation'
 
 // Fixed black/white module patterns. The actual bundled decoder reads the pixels.
 const codes = {
@@ -9,45 +10,6 @@ const codes = {
   '034000470693':
     '10100011010111101010001100011010001101000110101010101110010001001110010101000011101001000010101',
   '96385074': '1010001011010111101111010110111010101001110111001010001001011100101',
-}
-
-async function camera(page: Page, bars: string, native = false) {
-  await page.addInitScript(
-    ({ bars, native }) => {
-      Object.defineProperty(window, 'BarcodeDetector', {
-        value: native
-          ? class {
-              static getSupportedFormats() {
-                return Promise.resolve(['ean_8', 'ean_13', 'upc_a'])
-              }
-              detect() {
-                return Promise.resolve([{ rawValue: '96385074' }])
-              }
-            }
-          : undefined,
-      })
-      navigator.mediaDevices.getUserMedia = async () => {
-        const canvas = document.createElement('canvas')
-        canvas.width = 480
-        canvas.height = 260
-        const ctx = canvas.getContext('2d')!
-        const stream = canvas.captureStream(12)
-        const [track] = stream.getTracks()
-        Reflect.set(window, 'testTrack', track)
-        const timer = setInterval(() => {
-          if (track.readyState === 'ended') return clearInterval(timer)
-          ctx.fillStyle = 'white'
-          ctx.fillRect(0, 0, 480, 260)
-          ctx.fillStyle = 'black'
-          for (let i = 0; i < bars.length; i++) {
-            if (bars[i] === '1') ctx.fillRect(50 + i * 4, 50, 4, 160)
-          }
-        }, 60)
-        return stream
-      }
-    },
-    { bars, native },
-  )
 }
 
 const trackState = (page: Page) => page.evaluate(() => Reflect.get(window, 'testTrack')?.readyState)
@@ -130,7 +92,7 @@ test('one unknown scan is looked up once and goes straight to the price', async 
       },
     })
   })
-  await camera(page, '', true)
+  await camera(page, '', ['96385074'])
   await page.goto('/')
   await button(page, 'Scan a pack').click()
   await expect(dialog(page)).toHaveAccessibleName('Scanned Skyr')
@@ -141,6 +103,109 @@ test('one unknown scan is looked up once and goes straight to the price', async 
   await expect(activeRow(page).locator('.name')).toHaveText('Scanned Skyr')
   await expect(activeRow(page).locator('.amount')).toHaveText('€0.56')
   expect(requests).toEqual([{ code: '96385074' }])
+})
+
+/** Two digits of 3017620422003 are wrong, and the check digit still fits. */
+const misread = '3017620422393'
+const question = 'Is this the number on the pack?'
+const provider = (page: Page, known: Record<string, string> = {}) => {
+  const asked: string[] = []
+  return page
+    .route('**/api/off/product', (route) => {
+      const { code } = route.request().postDataJSON() as { code: string }
+      asked.push(code)
+      if (!known[code]) return route.fulfill({ status: 404, json: {} })
+      const nutriments = { proteins_100g: 11, 'energy-kcal_100g': 63 }
+      const product = { code, product_name: known[code], quantity: '450 g', nutriments }
+      return route.fulfill({ json: { product: { ...product, nutrition_data_per: '100g' } } })
+    })
+    .then(() => asked)
+}
+
+test('a scan that is not found is checked against the pack, and a misread one is scanned again', async ({
+  page,
+}) => {
+  const asked = await provider(page, { '3017620422003': 'Scanned Skyr' })
+  await camera(page, '', [misread, '3017620422003'])
+  await page.goto('/')
+  await button(page, 'Scan a pack').click()
+  await expect(dialog(page).getByRole('status')).toContainText(question)
+  // Grouped like the digits printed below the bars.
+  await expect(dialog(page).getByText('3 017620 422393', { exact: true })).toBeVisible()
+  await expect(page.locator('input:focus')).toHaveCount(0)
+  expect(await trackState(page)).toBe('ended')
+  await button(page, 'No, scan again').click()
+  await expect(dialog(page)).toHaveAccessibleName('Scanned Skyr')
+  await finishPrice(page, '110')
+  await expect(rows(page)).toHaveCount(1)
+  expect((await stored(page)).products[0].barcode).toBe('3017620422003')
+  expect(asked).toEqual([misread, '3017620422003'])
+})
+
+test('a confirmed scan that is not found keeps its barcode with the typed label', async ({ page }) => {
+  const asked = await provider(page)
+  await camera(page, '', ['034000470693'])
+  await page.setViewportSize({ width: 320, height: 640 })
+  await page.goto('/')
+  await button(page, 'Scan a pack').click()
+  await expect(dialog(page).getByText('0 34000 47069 3', { exact: true })).toBeVisible()
+  for (const name of ['No, scan again', 'Yes']) await expectUncovered(button(page, name))
+  await button(page, 'Yes').click()
+  await expect(dialog(page)).toHaveAccessibleName('Copy the label')
+  await expect(dialog(page)).toContainText('034000470693')
+  await fillLabel(page, 'Per pack', '20')
+  await button(page, 'Next: price').click()
+  await finishPrice(page, '150')
+  expect((await stored(page)).products[0].barcode).toBe('034000470693')
+  // From now on the barcode is known, so the same scan asks only for the price.
+  await button(page, 'Scan a pack').click()
+  await expect(dialog(page)).toHaveAccessibleName('Pack 1')
+  expect(asked).toEqual(['034000470693'])
+})
+
+test('a barcode typed in place of a misread one is not questioned again', async ({ page }) => {
+  await provider(page)
+  await camera(page, '', [misread])
+  await page.goto('/')
+  await button(page, 'Scan a pack').click()
+  await expect(dialog(page)).toContainText(question)
+  await field(page, 'Name or barcode').fill('3017620422003')
+  await expect(dialog(page)).not.toContainText(question)
+  await button(page, 'Use barcode').click()
+  await expect(dialog(page)).toHaveAccessibleName('Copy the label')
+  await expect(dialog(page)).toContainText('3017620422003')
+})
+
+test('leaving the check keeps no product and no barcode', async ({ page }) => {
+  const messages = prompts(page)
+  await provider(page)
+  await camera(page, '', [misread])
+  await page.goto('/')
+  await button(page, 'Scan a pack').click()
+  await expect(dialog(page)).toContainText(question)
+  await button(page, 'No barcode? Type the label').click()
+  await expect(dialog(page)).toHaveAccessibleName('Copy the label')
+  await expect(dialog(page)).not.toContainText(misread)
+  await button(page, 'Close').click()
+  await button(page, 'Scan a pack').click()
+  await expect(dialog(page)).toContainText(question)
+  await button(page, 'Close').click()
+  await expect(dialog(page)).toHaveCount(0)
+  await expect(page.locator('.toast')).toHaveCount(0)
+  await expect(rows(page)).toHaveCount(0)
+  expect(messages).toEqual([])
+})
+
+test('a scan whose lookup fails goes to the label, because nothing says that it is wrong', async ({
+  page,
+}) => {
+  await page.route('**/api/off/product', (route) => route.fulfill({ status: 502, json: {} }))
+  await camera(page, '', ['96385074'])
+  await page.goto('/')
+  await button(page, 'Scan a pack').click()
+  await expect(dialog(page)).toHaveAccessibleName('Copy the label')
+  await expect(dialog(page)).toContainText('Online lookup unavailable')
+  await expect(dialog(page)).toContainText('96385074')
 })
 
 test('without permission a typed barcode still works, and its check digit is verified', async ({ page }) => {

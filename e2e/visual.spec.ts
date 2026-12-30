@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { join } from 'node:path'
+import { camera } from './camera'
 import {
   addPack,
   collection,
@@ -64,12 +65,18 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await button(page, 'Close').click()
       await button(page, 'Settings').click()
       await review('9-settings')
+      await page.route('**/api/off/product', (route) => route.fulfill({ status: 404, json: {} }))
+      await camera(page, '', ['3017620422003'])
+      await page.reload()
+      await button(page, 'Scan a pack').click()
+      await expect(button(page, 'Yes')).toBeVisible()
+      await review('10-check')
       await button(page, 'Close').click()
       await wheel(page).press('End')
       await context.setOffline(true)
       await page.reload()
       await expect(button(page, 'Offline')).toBeVisible()
-      await review('10-offline')
+      await review('11-offline')
     })
   }
 }
