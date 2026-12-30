@@ -159,8 +159,13 @@ function App() {
   const outdated = unreadable && opened
   const relaunch = useEffectEvent(update)
   useEffect(() => {
-    if (outdated) relaunch()
-  }, [outdated])
+    // Offline and without the stored app there is nothing to launch. Try again with the next connection.
+    if (outdated)
+      fetch('/').then(
+        () => relaunch(),
+        () => {},
+      )
+  }, [outdated, online])
   // The list first reveals the selected product, so this has to come after it.
   useLayoutEffect(() => {
     if (!opened) return

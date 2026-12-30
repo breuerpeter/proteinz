@@ -217,6 +217,38 @@ for (const [activity, start] of Object.entries(activities))
       )
     })
 
+test('an open copy stays open if its data is newer but nothing can be launched, and updates with the next connection', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await withReleases(
+    baseURL!,
+    async (url, deploy) => {
+      await page.goto(url)
+      await expectReady(page)
+      await record(page, 'collection', released(3))
+      await page.reload()
+      await expect(rows(page)).toHaveCount(3)
+      await context.setOffline(true)
+      await page.evaluate(async () => {
+        for (const name of await caches.keys())
+          await (await caches.open(name)).delete('/index.html', { ignoreSearch: true })
+      })
+      await record(page, 'collection', newer)
+      await comeBack(page)
+      // Time for a reload that must not start.
+      await page.waitForTimeout(500)
+      await expect(rows(page)).toHaveCount(3)
+      deploy('valid')
+      await context.setOffline(false)
+      await expect(page).toHaveTitle('proteinz v2', { timeout: 10000 })
+      await expect(rows(page)).toHaveCount(3)
+    },
+    { head: readsNewer },
+  )
+})
+
 test('a reload through a version that cannot open the data keeps the place in the list', async ({
   page,
   baseURL,

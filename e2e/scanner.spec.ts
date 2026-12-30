@@ -56,6 +56,20 @@ const openCamera = async (page: Page) => {
   await expect.poll(() => trackState(page)).toBe('live')
 }
 
+test('the bundled decoder reads a code offline after a forced reload', async ({ page, context }) => {
+  const [[code, bars]] = Object.entries(codes)
+  await camera(page, bars)
+  await page.goto('/')
+  await expectReady(page)
+  // Shift and reload goes past the worker, and only the developer tools can do the same here.
+  const tools = await context.newCDPSession(page)
+  await Promise.all([page.waitForEvent('load'), tools.send('Page.reload', { ignoreCache: true })])
+  await expectReady(page)
+  await context.setOffline(true)
+  await button(page, 'Scan a pack').click()
+  await expect(dialog(page)).toContainText(code)
+})
+
 for (const [code, bars] of Object.entries(codes)) {
   test(
     'the bundled decoder reads ' + code + ' offline and releases the camera',

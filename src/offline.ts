@@ -10,6 +10,8 @@ type Options = {
   reload: () => void
 }
 
+type Answer = { complete: boolean; current: boolean; stored: boolean }
+
 /** Whether someone is in a field, even while another window has the focus. */
 const inField = () => !!document.activeElement?.matches('input, select')
 
@@ -29,9 +31,9 @@ const installed = (worker: ServiceWorker) =>
  * update.
  */
 const ask = (worker: ServiceWorker) =>
-  new Promise<{ complete: boolean; current: boolean } | undefined>((done) => {
+  new Promise<Answer | undefined>((done) => {
     const { port1, port2 } = new MessageChannel()
-    const finish = (answer?: { complete: boolean; current: boolean }) => {
+    const finish = (answer?: Answer) => {
       port1.close()
       done(answer)
     }
@@ -79,7 +81,7 @@ export function useOffline({ isIdle, stuck, reload }: Options) {
       }
       const answer = await ask((await sw.ready).active!)
       if (isOver()) return
-      setStatus(answer?.complete ? 'ready' : 'failed')
+      setStatus(!answer?.complete ? 'failed' : answer.stored && sw.controller ? 'ready' : 'pending')
       // Without a controller this page came from the network, so it can only be ahead of the worker.
       if (answer?.complete && !answer.current && sw.controller) {
         setUpdate('ready')

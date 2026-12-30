@@ -59,8 +59,11 @@ async function check(script: string, asker: string) {
     () => false,
   )
   const current = !!shell.getCacheKeyForURL(script)
+  // A forced reload goes past the worker. Serve that page again, so that it can load the rest of its files offline.
+  if (current) await self.clients.claim()
   if (complete && current) await dropOldFiles(asker)
-  return { complete, current }
+  // A copy that was never set up has none of its files here.
+  return { complete, current, stored: current || !!(await caches.match(script)) }
 }
 
 // A page talks to the worker of a later version too. So every later worker must keep answering these messages.

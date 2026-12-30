@@ -720,6 +720,8 @@ test('a copy whose setup succeeds only after a release knows that it is not up t
     await expect(version).toContainText('Update ready')
     await expect(button(page, 'Retry offline setup')).toHaveCount(0)
     await expect(page).toHaveTitle('proteinz')
+    // Its own scripts were never stored, and the server no longer has them.
+    await expect(page.locator('main')).not.toHaveAttribute('data-offline')
     await button(page, 'Close').click()
     await comeBack(page)
     await expect(page).toHaveTitle('proteinz v2')
