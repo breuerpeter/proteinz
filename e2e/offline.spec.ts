@@ -441,34 +441,38 @@ for (const activated of [false, true])
     })
   })
 
-test('a shared link that arrives while an update loads is not interrupted', async ({ page, baseURL }) => {
-  // The new version takes a second to install.
-  const secondWorker =
-    "addEventListener('install', (e) => e.waitUntil(new Promise((done) => setTimeout(done, 1000))));"
-  await withReleases(
-    baseURL!,
-    async (url, deploy) => {
-      await page.goto(url)
-      await expectReady(page)
-      await saveLabel(page)
-      deploy('valid')
-      // Android brings the app to the front and then opens the link in it.
-      await comeBack(page)
-      await receive(page, new URL(linkTo(another('Shared skyr')), url).href)
-      await expect(offer(page)).toBeVisible()
-      await expect.poll(() => tookOver(page)).toBe(true)
-      // Time for a reload that must not start.
-      await page.waitForTimeout(500)
-      await expect(page).toHaveTitle('proteinz')
-      await button(page, 'Save product').click()
-      await expect(dialog(page)).toHaveCount(0)
-      await comeBack(page)
-      await expect(page).toHaveTitle('proteinz v2')
-      await expect(row(page, 'Shared skyr')).toBeVisible()
-    },
-    { secondWorker },
-  )
-})
+for (const used of [true, false])
+  test(`a shared link that arrives while an update loads is not interrupted, ${used ? 'after' : 'before'} the first tap`, async ({
+    page,
+    baseURL,
+  }) => {
+    // The new version takes a second to install.
+    const secondWorker =
+      "addEventListener('install', (e) => e.waitUntil(new Promise((done) => setTimeout(done, 1000))));"
+    await withReleases(
+      baseURL!,
+      async (url, deploy) => {
+        await page.goto(url)
+        await expectReady(page)
+        if (used) await saveLabel(page)
+        deploy('valid')
+        // Android brings the app to the front and then opens the link in it.
+        await comeBack(page)
+        await receive(page, new URL(linkTo(another('Shared skyr')), url).href)
+        await expect(offer(page)).toBeVisible()
+        await expect.poll(() => tookOver(page)).toBe(true)
+        // Time for a reload that must not start.
+        await page.waitForTimeout(500)
+        await expect(page).toHaveTitle('proteinz')
+        await button(page, 'Save product').click()
+        await expect(dialog(page)).toHaveCount(0)
+        await comeBack(page)
+        await expect(page).toHaveTitle('proteinz v2')
+        await expect(row(page, 'Shared skyr')).toBeVisible()
+      },
+      { secondWorker },
+    )
+  })
 
 test('no copy asks the old version anything while the new one is about to take over', async ({
   page,

@@ -195,62 +195,21 @@ describe('collections stored by published releases', () => {
     expect(data.categories.find((c) => c.id === 21)).toMatchObject({ name: 'Tofu', diaas: 97 })
   })
 
-  it('keeps the row from before an upgrade, and only that one', async () => {
+  it('stores an upgrade with the next change, or leaves the old row as it was', async () => {
     const before = released(2)
     await set('collection', before, store)
     const { data } = await load()
-    expect(await keys(store)).toEqual(['collection'])
-    await commit(data, 2)
-    expect(await get('before-upgrade', store)).toEqual(before)
-    expect(await get('collection', store)).toEqual({ schemaVersion: 3, revision: 3, data })
-    await commit({ ...data, starred: [] }, 3)
-    expect(await get('before-upgrade', store)).toEqual(before)
-  })
-
-  it('erases that copy together with the products, or neither', async () => {
-    await set('collection', released(2), store)
-    await commit((await load()).data, 2)
-    const kept = [await get('collection', store), await get('before-upgrade', store)]
-    const refuse = vi.spyOn(IDBObjectStore.prototype, 'delete').mockImplementation(() => {
-      throw new DOMException('Refused', 'UnknownError')
+    expect(await get('collection', store)).toEqual(before)
+    const full = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(() => {
+      throw new DOMException('Full', 'QuotaExceededError')
     })
-    await expect(commit(fresh(), 3, true)).rejects.toThrow('Refused')
-    refuse.mockRestore()
-    expect([await get('collection', store), await get('before-upgrade', store)]).toEqual(kept)
-    await commit(fresh(), 3, true)
+    await expect(commit(data, 2)).rejects.toThrow('Full')
+    full.mockRestore()
+    expect(await get('collection', store)).toEqual(before)
+    await commit(data, 2)
+    expect(await get('collection', store)).toEqual({ schemaVersion: 3, revision: 3, data })
+    // Earlier versions reset only this row, so nothing else may hold products.
     expect(await keys(store)).toEqual(['collection'])
-    // A reset as the first change after an update leaves no copy either.
-    await set('collection', released(2), store)
-    await commit(fresh(), 2, true)
-    expect(await keys(store)).toEqual(['collection'])
-  })
-
-  it('keeps no copy when nothing is upgraded', async () => {
-    await set('collection', released(3), store)
-    await commit((await load()).data, 2)
-    expect(await keys(store)).toEqual(['collection'])
-  })
-
-  it('leaves the old row alone if either half of an upgrade cannot be stored', async () => {
-    const before = released(2)
-    const { put } = IDBObjectStore.prototype
-    for (const refused of ['before-upgrade', 'collection']) {
-      await clear(store)
-      await set('collection', before, store)
-      const { data } = await load()
-      const full = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (
-        this: IDBObjectStore,
-        value,
-        key,
-      ) {
-        if (key === refused) throw new DOMException('Full', 'QuotaExceededError')
-        return put.call(this, value, key)
-      })
-      await expect(commit(data, 2)).rejects.toThrow('Full')
-      full.mockRestore()
-      expect(await get('collection', store)).toEqual(before)
-      expect(await keys(store)).toEqual(['collection'])
-    }
   })
 
   it('copies data from a newer version as it is, so that version can restore it', async () => {

@@ -94,7 +94,7 @@ export default function Settings({
           ? 'Replace this collection with the backup?'
           : 'Delete all products, stars and settings from this device?') + ' This cannot be undone.',
       ) &&
-      (await write(() => next, backup !== next))
+      (await write(() => next))
     )
       reset()
   }

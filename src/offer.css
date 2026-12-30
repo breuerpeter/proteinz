@@ -199,12 +199,17 @@
     margin-bottom: 14px;
     font-size: 24px;
   }
-  /* A short screen has room for only one of them above the buttons. */
   .hello .notice {
     margin-bottom: 14px;
   }
+}
+/* A short screen has room for only one of them, with the wheel as far up as on the shortest. */
+@container (max-height: 759px) {
   .hello .notice + h2 {
     display: none;
+  }
+  .offer[data-first]:has(.hello .notice) .dial {
+    --drop: 8cqh;
   }
 }
 @media (min-width: 570px) {

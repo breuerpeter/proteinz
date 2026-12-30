@@ -1,5 +1,5 @@
 import { minTarget, maxTarget } from './wheel'
-import { createStore, get, promisifyRequest } from 'idb-keyval'
+import { createStore, get, update } from 'idb-keyval'
 import { canonical, validGTIN } from './gtin'
 import { isCurrency, priceStep } from './money'
 import {
@@ -14,8 +14,6 @@ import {
 } from './model'
 
 const store = createStore('protein-compare', 'data')
-// The row as an earlier version left it. Only a release that repairs a faulty upgrade needs it.
-const upgradeCopy = 'before-upgrade'
 const format = 'protein-compare-collection'
 const schemaVersion = 3
 // A legacy collection at the old 5 MiB limit grows by one currency field per product.
@@ -273,27 +271,19 @@ export class ConflictError extends Error {
   }
 }
 
-/** `erase` is for a reset, which promises to delete everything, including the copy from before an upgrade. */
-export async function commit(data: Data, expected: number, erase = false): Promise<number> {
+export async function commit(data: Data, expected: number): Promise<number> {
   const snapshot = structuredClone(data)
   validate(snapshot)
   const revision = expected + 1
-  // The read, the revision check and both writes share one transaction, so all of it happens or none.
-  await store('readwrite', async (rows) => {
-    const row = await promisifyRequest<Stored | undefined>(rows.get('collection'))
-    // Reading upgrades the row in place, so set the original aside first.
-    const before = row && row.schemaVersion !== schemaVersion ? structuredClone(row) : undefined
-    if (read(row).revision !== expected) throw new ConflictError()
-    try {
-      if (erase) rows.delete(upgradeCopy)
-      else if (before) rows.put(before, upgradeCopy)
-      rows.put({ schemaVersion, revision, data: snapshot }, 'collection')
-    } catch (e) {
-      rows.transaction.abort()
-      throw e
-    }
-    await promisifyRequest(rows.transaction)
-  })
+  // idb-keyval runs the read, revision check and replacement in one transaction.
+  await update<Stored>(
+    'collection',
+    (current) => {
+      if (read(current).revision !== expected) throw new ConflictError()
+      return { schemaVersion, revision, data: snapshot }
+    },
+    store,
+  )
   return revision
 }
 

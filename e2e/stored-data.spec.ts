@@ -14,17 +14,7 @@ import {
   submitCode,
   typePrice,
 } from './labels'
-import {
-  button,
-  comeBack,
-  dialog,
-  expectFirstRun,
-  expectReady,
-  expectUncovered,
-  field,
-  prompts,
-  wheel,
-} from './navigation'
+import { button, comeBack, dialog, expectReady, expectUncovered, field, prompts, wheel } from './navigation'
 import { withReleases } from './releases'
 import { another, linkTo, receive, waiting } from './shared-link'
 
@@ -74,7 +64,7 @@ test.beforeEach(({ context }) =>
 
 const unopened = (page: Page) => page.getByRole('heading', { name: /^Your products are safe/ })
 
-test('an older collection opens without a question, and its copy lasts until a reset', async ({ page }) => {
+test('an older collection opens without a question, and the next change upgrades it', async ({ page }) => {
   const asked = prompts(page)
   await page.goto('/')
   await expectReady(page)
@@ -85,14 +75,7 @@ test('an older collection opens without a question, and its copy lasts until a r
   expect(await record(page, 'collection')).toEqual(released(2))
   await drag(row(page, 'Protein bars'), 100)
   await expect.poll(async () => (await record(page, 'collection'))?.schemaVersion).toBe(3)
-  expect(await record(page, 'before-upgrade')).toEqual(released(2))
   expect(asked).toEqual([])
-  page.removeAllListeners('dialog')
-  page.once('dialog', (d) => d.accept())
-  await button(page, 'Settings').click()
-  await button(page, 'Reset personal data').click()
-  await expectFirstRun(page)
-  await expect.poll(() => record(page, 'before-upgrade')).toBeUndefined()
 })
 
 test('a launch onto newer data updates by itself, even beside another copy', async ({
@@ -283,7 +266,7 @@ for (const reason of ['the shopper starts one', 'storage is blocked'])
       await page.addInitScript(() => {
         const { open } = IDBFactory.prototype
         IDBFactory.prototype.open = function (...args) {
-          // Only the launch after the reload in the old version fails.
+          // Only the old version fails, once it has saved the place.
           if (sessionStorage.getItem('proteinz.place') && !document.title.endsWith('v2'))
             throw Error('Blocked')
           return open.apply(this, args)
@@ -306,20 +289,23 @@ for (const reason of ['the shopper starts one', 'storage is blocked'])
           revision: 99,
         })
         await comeBack(page)
-        const reload = page.getByRole('alert').getByRole('button', { name: 'Reload' })
-        if (reason === 'storage is blocked') {
-          await expect(reload).toBeVisible()
-          deploy('valid')
-          await reload.click()
-        } else {
-          await reload.click()
-          await expect(unopened(page)).toBeVisible()
-          await button(page, 'Start an empty list for now').click()
-          await expect(page.getByText(/Your saved products are still on this device/)).toBeVisible()
-          deploy('valid')
-          page.once('dialog', (d) => d.accept())
-          await button(page, 'Try again').click()
-        }
+        await page.getByRole('alert').getByRole('button', { name: 'Reload' }).click()
+        if (reason === 'the shopper starts one') await button(page, 'Start an empty list for now').click()
+        await expect(
+          page.getByText(/New ones last only in this tab|products last only in this tab/),
+        ).toBeVisible()
+        deploy('valid')
+        await page.evaluate(async () => {
+          const registration = await navigator.serviceWorker.ready
+          const old = registration.active
+          await registration.update()
+          while (registration.active === old) await new Promise((done) => setTimeout(done, 50))
+        })
+        // Time for a reload that must not start, because this list would be gone.
+        await page.waitForTimeout(500)
+        await expect(page).toHaveTitle('proteinz')
+        page.once('dialog', (d) => d.accept())
+        await button(page, 'Try again').click()
         await expect(page).toHaveTitle('proteinz v2', { timeout: 10000 })
         await expect(rows(page)).toHaveCount(14)
         await expect.poll(() => list.evaluate((list) => list.scrollTop)).toBe(300)
@@ -562,6 +548,30 @@ for (const activated of [false, true])
     )
   })
 
+for (const [width, height] of [
+  [320, 568],
+  [360, 600],
+  [375, 667],
+  [390, 759],
+  [320, 760],
+  [390, 760],
+  [600, 740],
+])
+  test(`the note about a temporary list leaves the first screen clear at ${width} × ${height}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height })
+    await page.goto('/')
+    await expectReady(page)
+    await record(page, 'collection', newer)
+    await page.reload()
+    await button(page, 'Start an empty list for now').click()
+    await expectUncovered(page.getByText(/Your saved products are still on this device/))
+    await expectUncovered(wheel(page))
+    await expectUncovered(button(page, 'Scan a pack'))
+    await expectUncovered(button(page, 'Type it in'))
+  })
+
 test('the app stays usable without the saved products and never replaces them', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 })
   await page.goto('/')
@@ -572,10 +582,6 @@ test('the app stays usable without the saved products and never replaces them', 
   await page.reload()
   await button(page, 'Start an empty list for now').click()
   const warning = page.getByText(/Your saved products are still on this device/)
-  await expectUncovered(warning)
-  await expectUncovered(wheel(page))
-  await expectUncovered(button(page, 'Scan a pack'))
-  await expectUncovered(button(page, 'Type it in'))
   await addPack(page, '20', '99')
   await addPack(page, '30', '199')
   await expect(rows(page)).toHaveCount(2)
@@ -590,12 +596,10 @@ test('the app stays usable without the saved products and never replaces them', 
   await expect(rows(page)).toHaveCount(1)
   expect(await lastProduct()).toBe('saved')
   // A reset here clears only the temporary list, not what is waiting for a later version.
-  await record(page, 'before-upgrade', released(2))
   page.once('dialog', (d) => d.accept())
   await button(page, 'Settings').click()
   await button(page, 'Reset personal data').click()
   await expect(rows(page)).toHaveCount(0)
-  expect(await record(page, 'before-upgrade')).toEqual(released(2))
   expect(await record(page, 'collection')).toEqual(newer)
   expect(await lastProduct()).toBe('saved')
   await page.reload()

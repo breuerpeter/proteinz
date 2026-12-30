@@ -43,16 +43,12 @@ const ask = (worker: ServiceWorker) =>
 export function useOffline({ isIdle, stuck, reload }: Options) {
   const [status, setStatus] = useState<'pending' | 'ready' | 'failed'>('pending')
   const [update, setUpdate] = useState<Update>('searching')
-  // Input since the launch, and since an idle list was last opened or left.
-  const used = useRef(false)
+  // Input since an idle list was last opened or left.
   const inUse = useRef(false)
   const check = useRef(() => {})
   const canResume = useEffectEvent(() => isIdle() && !inField())
-  // Asked again right before each step, because a deletion or a link can arrive without any input. A launch
-  // has nothing to lose before the first input. A shared link stays in the address, for example.
-  const canSwitch = useEffectEvent(
-    () => stuck || (!document.hidden && !inUse.current && (!used.current || isIdle())),
-  )
+  // Asked again right before each step, because a deletion or a link can arrive without any input.
+  const canSwitch = useEffectEvent(() => stuck || (!document.hidden && !inUse.current && isIdle()))
   const switchVersion = useEffectEvent(reload)
 
   useEffect(() => {
@@ -110,7 +106,7 @@ export function useOffline({ isIdle, stuck, reload }: Options) {
     }
 
     const use = () => {
-      used.current = inUse.current = true
+      inUse.current = true
     }
     for (const event of ['pointerdown', 'keydown', 'input', 'click'])
       window.addEventListener(event, use, { signal, capture: true })
