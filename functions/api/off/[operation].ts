@@ -150,14 +150,17 @@ export async function onRequest({ request, params: { operation }, env }: Context
         quota.blockedUntil = Math.max(quota.blockedUntil, Date.now() + delay * 1000)
         return json(result.status === 429 ? 429 : 503, {}, delay)
       }
-      return json(result.status === 404 ? 404 : 502)
+      if (result.status !== 404) return json(502)
     }
     const data = (await result.json()) as { hits?: unknown[]; product?: unknown; status?: number }
+    // The app questions a scan of an unknown barcode, so an error page must not look like one.
+    if (operation === 'product' && data.status === 0) return json(404)
+    if (!result.ok) return json(502)
     if (operation === 'search') {
       if (!Array.isArray(data.hits)) return json(502)
       return json(200, { products: data.hits.slice(0, 10).map((hit) => pick(hit, fields)) })
     }
-    if (!data.product || data.status === 0) return json(404)
+    if (!data.product) return json(502)
     return json(200, { product: pick(data.product, fields) })
   } catch {
     return json(controller.signal.aborted ? 504 : 502)

@@ -352,6 +352,20 @@ describe('Pages Functions', () => {
       }),
     )
   })
+  it('calls a barcode unknown only if the provider says so', async () => {
+    const answers = [
+      ['{"status":0,"status_verbose":"product not found"}', 404, 404],
+      ['{"status":0}', 200, 404],
+      ['<html>', 404, 502],
+      ['{}', 404, 502],
+      ['{"status":1}', 200, 502],
+      ['<html>', 200, 502],
+    ] as const
+    for (const [body, upstream, status] of answers) {
+      vi.stubGlobal('fetch', async () => new Response(body, { status: upstream }))
+      expect((await proxy('product', { code })).status, upstream + body).toBe(status)
+    }
+  })
   it('uses Search-a-licious and limits results to identity and ranking fields', async () => {
     const request = mock({
       hits: [
