@@ -196,17 +196,23 @@ test('leaving the check keeps no product and no barcode', async ({ page }) => {
   expect(messages).toEqual([])
 })
 
-test('a scan whose lookup fails goes to the label, because nothing says that it is wrong', async ({
-  page,
-}) => {
-  await page.route('**/api/off/product', (route) => route.fulfill({ status: 502, json: {} }))
-  await camera(page, '', ['96385074'])
-  await page.goto('/')
-  await button(page, 'Scan a pack').click()
-  await expect(dialog(page)).toHaveAccessibleName('Copy the label')
-  await expect(dialog(page)).toContainText('Online lookup unavailable')
-  await expect(dialog(page)).toContainText('96385074')
-})
+for (const [failure, answer] of Object.entries({
+  'an error': { status: 502, json: {} },
+  'no lookup route': { status: 404, contentType: 'text/html', body: '<!doctype html>' },
+  'a product without a code': { json: { product: { product_name: 'Skyr' } } },
+})) {
+  test(
+    'a scan whose lookup ends in ' + failure + ' goes to the label without a question',
+    async ({ page }) => {
+      await page.route('**/api/off/product', (route) => route.fulfill(answer))
+      await camera(page, '', ['96385074'])
+      await page.goto('/')
+      await button(page, 'Scan a pack').click()
+      await expect(dialog(page)).toHaveAccessibleName('Copy the label')
+      await expect(dialog(page)).toContainText('Enter the label manually. The barcode 96385074 stays')
+    },
+  )
+}
 
 test('without permission a typed barcode still works, and its check digit is verified', async ({ page }) => {
   await page.route('**/api/off/product', (route) => route.fulfill({ status: 404, json: {} }))

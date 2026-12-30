@@ -242,10 +242,16 @@ describe('lookups', () => {
   it('tells an unknown barcode from a lookup that failed', async () => {
     vi.stubGlobal('fetch', async () => new Response('{}', { status: 404 }))
     await expect(lookupOff(code, signal)).rejects.toBeInstanceOf(NotFound)
-    // An answer about another product says nothing about this barcode either.
-    await expect(importLabel({ code: '3017620422003' })).rejects.toBeInstanceOf(NotFound)
-    vi.stubGlobal('fetch', async () => new Response('{}', { status: 502 }))
-    await expect(lookupOff(code, signal)).rejects.not.toBeInstanceOf(NotFound)
+    // A server without the lookup route also answers 404, and a broken answer names no product.
+    for (const [body, status] of [
+      ['{}', 502],
+      ['<html>', 404],
+      ['{"product":{"product_name":"Skyr"}}', 200],
+    ] as const) {
+      vi.stubGlobal('fetch', async () => new Response(body, { status }))
+      await expect(lookupOff(code, signal)).rejects.toThrow(/manual/i)
+      await expect(lookupOff(code, signal)).rejects.not.toBeInstanceOf(NotFound)
+    }
   })
   it('times out a stranded lookup', async () => {
     vi.useFakeTimers()

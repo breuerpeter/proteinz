@@ -57,12 +57,13 @@ async function post(
       cooldown[operation] = Date.now() + (ms > 0 ? ms : 60_000)
       waiting()
     }
-    const data: unknown = response?.ok ? await response.json().catch(() => null) : null
+    const data: unknown = await response?.json().catch(() => null)
     signal.throwIfAborted()
     if (controller.signal.aborted || response?.status === 504)
       throw new Error('Lookup timed out. Enter the label manually.')
-    if (response?.status === 404) throw new NotFound('No match. Enter the label manually.')
-    if (!data) throw new Error(unavailable)
+    // A server without the lookup route answers 404 as well, but not in JSON.
+    if (data && response?.status === 404) throw new NotFound('No match. Enter the label manually.')
+    if (!data || !response?.ok) throw new Error(unavailable)
     return object(data)
   } finally {
     clearTimeout(timer)
@@ -218,8 +219,7 @@ export async function lookupOff(code: string, signal: AbortSignal) {
   const data = await post('product', { code }, signal, languages)
   const row = object(data.product)
   const { code: result, name, brand } = identify(row, languages).hit
-  if (canonical(result) !== canonical(code))
-    throw new NotFound('No matching barcode. Enter the label manually.')
+  if (canonical(result) !== canonical(code)) throw new Error('No matching barcode. Enter the label manually.')
   const { category, drained } = categoryHint(name, row.categories_tags)
   const product: Partial<Product> = {
     barcode: code,
