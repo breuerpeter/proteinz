@@ -18,7 +18,7 @@ type Props = {
   online: boolean
   /** The app shell is stored and works offline. */
   ready: boolean
-  /** Lasts as long as the list, so it scrolls with the rows and never covers one. */
+  /** Lasts as long as the list, so it takes its own space and never covers a row or the wheel. */
   warning: ReactNode
   notices: ReactNode
   setTarget: (update: (grams: number) => number) => void
@@ -136,6 +136,7 @@ export default function Offer(props: Props) {
         <ProteinWheel target={target} first={!selected} preview={setPreview} commit={props.setTarget} />
         {!selected && (
           <div className="hello">
+            {warning}
             <h2>What does your protein really cost?</h2>
             <Button className="big lime" onClick={props.scan}>
               <ScanBarcode /> Scan a pack
@@ -183,10 +184,7 @@ export default function Offer(props: Props) {
           )}
         </div>
       )}
-      <div className="notices">
-        {!selected && warning}
-        {notices}
-      </div>
+      <div className="notices">{notices}</div>
     </main>
   )
 }

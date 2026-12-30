@@ -8,6 +8,8 @@ const shell = new PrecacheController()
 shell.addToCacheList(self.__WB_MANIFEST)
 // Leave out Workbox's own activation. It deletes the files of an earlier version that can still be open.
 self.addEventListener('install', shell.install)
+// Take over once everything is stored. Open copies keep their own version until each of them is idle.
+self.addEventListener('install', () => void self.skipWaiting())
 registerRoute(
   new NavigationRoute(
     async ({ request }) => (await shell.matchPrecache('/index.html')) ?? fetch(request),
@@ -64,8 +66,7 @@ async function check(script: string, asker: string) {
 // A page talks to the worker of a later version too. So every later worker must keep answering these messages.
 self.addEventListener('message', (event) => {
   const { data, ports, source } = event
-  if (data === 'APPLY_UPDATE') event.waitUntil(self.skipWaiting())
-  else if (data?.type === 'CHECK')
+  if (data?.type === 'CHECK')
     event.waitUntil(check(data.script, (source as Client).id).then((answer) => ports[0].postMessage(answer)))
   // Releases up to b226287 ask only for the files.
   else if (data === 'CHECK_SHELL')

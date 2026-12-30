@@ -31,6 +31,7 @@ type Props = {
   write: Write
   reset: () => void
   temporary: boolean
+  notice: ReactNode
   problem: ReactNode
 }
 export const chooseCurrency = (data: Data, currency: Currency): Data => ({
@@ -77,6 +78,7 @@ export default function Settings({
   write,
   reset,
   temporary,
+  notice,
   problem,
   rates,
   retryOffline,
@@ -97,7 +99,7 @@ export default function Settings({
       reset()
   }
   return (
-    <Sheet title="Settings" close={close}>
+    <Sheet title="Settings" notice={notice} close={close}>
       {problem}
       {retryOffline && (
         <div className="notice">

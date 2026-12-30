@@ -138,24 +138,27 @@ function App() {
     window.addEventListener('hashchange', read)
     return () => window.removeEventListener('hashchange', read)
   }, [])
-  const idle = !task && !incoming && !sheet && !ticked && !undo && !busy && !temporary && !error
+  // Another copy has updated and moved the data on. Nothing can be saved here until this one updates too, so no
+  // other problem counts any more.
+  const outdated = unreadable && !temporary
+  const failed = outdated ? '' : error
+  const idle = !task && !incoming && !sheet && !ticked && !undo && !busy && !temporary && !failed
   const home = data?.products.find((p) => p.id === selected) ?? data?.products.at(-1)
   // Another tab can delete the selected product or move it out of the category in view. Then show all.
   const category = home?.category === filter ? filter : undefined
+  // Until the stored list opens, the place that an earlier version saved still waits for it.
+  const opened = !!data && !temporary
   const update = () => {
-    // Without a list, the place that an earlier version saved still waits for one.
-    if (data) savePlace({ selected: home?.id, filter: category })
+    if (opened) savePlace({ selected: home?.id, filter: category })
     location.reload()
   }
   const offline = useOffline({
-    isIdleHome: () => idle && !document.querySelector('dialog[open]'),
+    // A row that a swipe is about to delete is still on the list.
+    isIdle: () => idle && !document.querySelector('dialog[open], .row[data-armed]'),
     stuck: unreadable && !data,
     reload: update,
   })
-  // Another copy has updated and moved the data on. Nothing can be saved here until this one updates too.
-  const outdated = unreadable && !temporary
   // The list first reveals the selected product, so this has to come after it.
-  const opened = !!data
   useLayoutEffect(() => {
     if (!opened) return
     if (place.scroll !== undefined) scrollList(place.scroll)
@@ -384,8 +387,8 @@ function App() {
     setLoading(false)
     setTask({ ...task, draft } as Task)
   }
-  const failure = outdated ? (
-    <div className="notice" role="alert" ref={reveal}>
+  const newer = outdated && (
+    <div className="notice" role="alert">
       proteinz was updated in another window, so nothing can be saved here any more. Reload to continue.
       {task && ' Unsaved input will be lost.'}
       <div className="line">
@@ -394,12 +397,11 @@ function App() {
         </Button>
       </div>
     </div>
-  ) : (
-    error && (
-      <div className="notice error" role="alert" ref={reveal}>
-        {error}
-      </div>
-    )
+  )
+  const failure = failed && (
+    <div className="notice error" role="alert" ref={reveal}>
+      {failed}
+    </div>
   )
   function conflict(task: Extract<Task, { draft: Draft }>) {
     const { p, base } = task.draft
@@ -445,7 +447,7 @@ function App() {
       )
     const problem = (
       <>
-        {incoming && (
+        {incoming && !outdated && (
           <p className="notice waiting" role="status">
             Save or close this first. Then the shared products open.
           </p>
@@ -546,7 +548,7 @@ function App() {
             </div>
           )
         }
-        notices={!task && !sheet && !incoming && failure}
+        notices={!task && !sheet && !incoming && (newer || failure)}
         setTarget={(update) =>
           void write((data) => ({
             ...data,
@@ -587,7 +589,7 @@ function App() {
       )}
       {copied && <UndoMessage text="Link copied" done={() => setCopied(false)} />}
       {(task || incoming) && (
-        <Dialog view={task ? task.view : 'shared'} close={task ? close : closeOffer}>
+        <Dialog view={task ? task.view : 'shared'} notice={newer} close={task ? close : closeOffer}>
           {task
             ? content(task)
             : incoming && (
@@ -605,13 +607,14 @@ function App() {
         </Dialog>
       )}
       {sheet === 'offline' && (
-        <Sheet title="You are offline" close={() => setSheet(undefined)}>
-          {failure || (
-            <p>
-              Your list, the scanner and new labels all work. Looking up an unknown barcode needs a
-              connection.
-            </p>
-          )}
+        <Sheet title="You are offline" notice={newer} close={() => setSheet(undefined)}>
+          {failure ||
+            (!outdated && (
+              <p>
+                Your list, the scanner and new labels all work. Looking up an unknown barcode needs a
+                connection.
+              </p>
+            ))}
         </Sheet>
       )}
       {sheet === 'settings' && (
@@ -629,6 +632,7 @@ function App() {
             setSheet(undefined)
           }}
           temporary={temporary}
+          notice={newer}
           problem={failure}
         />
       )}

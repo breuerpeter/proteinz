@@ -3,7 +3,8 @@ import { useEffect, useEffectEvent, useRef, useState } from 'react'
 /** Whether a newer version exists. */
 export type Update = 'searching' | 'ready' | 'none' | 'offline' | 'failed' | 'unsupported'
 type Options = {
-  isIdleHome: () => boolean
+  /** Whether a reload would leave everything as it is. */
+  isIdle: () => boolean
   /** Only another version can open the stored data. Then nothing on the screen outranks an update. */
   stuck: boolean
   reload: () => void
@@ -39,14 +40,19 @@ const ask = (worker: ServiceWorker) =>
     worker.postMessage({ type: 'CHECK', script: import.meta.url }, [port2])
   })
 
-export function useOffline({ isIdleHome, stuck, reload }: Options) {
+export function useOffline({ isIdle, stuck, reload }: Options) {
   const [status, setStatus] = useState<'pending' | 'ready' | 'failed'>('pending')
   const [update, setUpdate] = useState<Update>('searching')
-  // User input closes the launch window. Only returning to an idle home screen opens it again.
-  const interacted = useRef(false)
+  // Input since the launch, and since an idle list was last opened or left.
+  const used = useRef(false)
+  const inUse = useRef(false)
   const check = useRef(() => {})
-  const canResume = useEffectEvent(isIdleHome)
-  const canSwitch = useEffectEvent(() => stuck || (!interacted.current && !document.hidden))
+  const canResume = useEffectEvent(() => isIdle() && !inField())
+  // Asked again right before each step, because a deletion or a link can arrive without any input. A launch
+  // has nothing to lose before the first input. A shared link stays in the address, for example.
+  const canSwitch = useEffectEvent(
+    () => stuck || (!document.hidden && !inUse.current && (!used.current || isIdle())),
+  )
   const switchVersion = useEffectEvent(reload)
 
   useEffect(() => {
@@ -68,6 +74,13 @@ export function useOffline({ isIdleHome, stuck, reload }: Options) {
         : sw.register('/sw.js', { updateViaCache: 'none' }))
       if (!registration.active && registration.installing && !(await installed(registration.installing)))
         throw new Error('The app could not be stored.')
+      if (registration.active && registration.waiting) {
+        setUpdate('ready')
+        // It takes over by itself, and the change of the controller brings us back here. A question to the old
+        // worker would only hold that up. Releases up to b226287, after a rollback, wait for this message.
+        if (canSwitch()) registration.waiting.postMessage('APPLY_UPDATE')
+        return
+      }
       const answer = await ask((await sw.ready).active!)
       if (isOver()) return
       setStatus(answer?.complete ? 'ready' : 'failed')
@@ -75,13 +88,6 @@ export function useOffline({ isIdleHome, stuck, reload }: Options) {
       if (answer?.complete && !answer.current && sw.controller) {
         setUpdate('ready')
         if (canSwitch()) switchVersion()
-        return
-      }
-      if (registration.waiting) {
-        setUpdate('ready')
-        // Chromium can lose this request while the old worker is busy, for example with loading this page.
-        // Its answer above shows that it is free. A change of the controller then brings us back here.
-        if (canSwitch()) registration.waiting.postMessage('APPLY_UPDATE')
         return
       }
       if (!navigator.onLine) return
@@ -103,13 +109,16 @@ export function useOffline({ isIdleHome, stuck, reload }: Options) {
       })
     }
 
+    const use = () => {
+      used.current = inUse.current = true
+    }
     for (const event of ['pointerdown', 'keydown', 'input', 'click'])
-      window.addEventListener(event, () => (interacted.current = true), { signal, capture: true })
+      window.addEventListener(event, use, { signal, capture: true })
     // On a return the browser focuses the last used button again, so only a field shows that someone is busy.
-    window.addEventListener('focusin', () => (interacted.current ||= inField()), { signal })
+    window.addEventListener('focusin', () => inField() && use(), { signal })
     const pause = () => {
       if (document.hidden) return
-      if (canResume() && !inField()) interacted.current = false
+      if (canResume()) inUse.current = false
       check.current()
     }
     document.addEventListener('visibilitychange', pause, { signal })

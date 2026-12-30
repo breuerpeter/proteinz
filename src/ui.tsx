@@ -5,8 +5,15 @@ import type { Data, Product, Sort } from './model'
 import { packPrice } from './math'
 import { decimalText, moneyFromCents, money, type Exchange } from './money'
 
+type DialogProps = {
+  view?: string
+  /** Stands above whatever the sheet shows, and never scrolls away. */
+  notice: ReactNode
+  close: () => void
+  children: ReactNode
+}
 /** The one modal surface. Its views replace each other, so moving between tasks never stacks sheets. */
-export function Dialog({ view, close, children }: { view?: string; close: () => void; children: ReactNode }) {
+export function Dialog({ view, notice, close, children }: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null)
   useLayoutEffect(() => {
     const el = ref.current!
@@ -37,6 +44,7 @@ export function Dialog({ view, close, children }: { view?: string; close: () => 
         if (e.target === ref.current) close()
       }}
     >
+      {notice}
       {children}
     </dialog>
   )
@@ -95,9 +103,9 @@ export function Panel({ title, quiet, close, back, actions, footer, children }: 
   )
 }
 
-export function Sheet({ close, ...panel }: Omit<PanelProps, 'back'>) {
+export function Sheet({ close, notice, ...panel }: Omit<PanelProps, 'back'> & Pick<DialogProps, 'notice'>) {
   return (
-    <Dialog close={close}>
+    <Dialog close={close} notice={notice}>
       <Panel close={close} {...panel} />
     </Dialog>
   )

@@ -24,9 +24,10 @@ import {
   field,
   positions,
   settled,
+  stored,
 } from './navigation'
 import { withReleases } from './releases'
-import { another, linkTo, offer, take } from './shared-link'
+import { another, linkTo, offer, receive, take } from './shared-link'
 import { readFileSync, readdirSync } from 'node:fs'
 
 test('Pages only caches real build assets as immutable and returns 404 for missing ones', () => {
@@ -96,6 +97,7 @@ test('a pack added after an offline cold start is found on the next launch', asy
   await addPack(second, '20')
   await drag(row(second, 'Pack 1'), 100)
   await expect(row(second, 'Pack 1')).toHaveAttribute('data-starred')
+  await expect.poll(async () => (await stored(second)).starred.length).toBe(1)
   await second.reload()
   await expect(rows(second)).toHaveCount(2)
   await expect(row(second, 'Pack 1')).toHaveAttribute('data-starred')
@@ -185,9 +187,14 @@ test('the installed shell opens in a new tab offline and never handles API reque
   await expect(cold.goto('/api/off/search')).rejects.toThrow()
 })
 
-/** 'installed' while a new release waits for this copy of the app to be idle. */
-const waitingState = (page: Page) =>
-  page.evaluate(async () => (await navigator.serviceWorker.ready).waiting?.state)
+/** Whether the second release is stored and in charge. Each open copy still decides when to reload. */
+const tookOver = (page: Page) =>
+  page.evaluate(async () => {
+    const { installing, waiting } = await navigator.serviceWorker.ready
+    if (installing || waiting) return false
+    const files = await Promise.all((await caches.keys()).map(async (key) => (await caches.open(key)).keys()))
+    return files.flat().some(({ url }) => url.includes('/static/v2-'))
+  })
 
 test('a fresh launch picks up a new release without a button or a second launch', async ({
   page,
@@ -371,7 +378,7 @@ test('a click that returns to a visible window comes first, and leaving that win
       row.querySelector('button')!.click()
     })
     await expect(activeRow(page)).toHaveAttribute('data-id', id!)
-    await expect.poll(() => waitingState(page)).toBe('installed')
+    await expect.poll(() => tookOver(page)).toBe(true)
     // Time for a reload that must not start.
     await page.waitForTimeout(500)
     await expect(page).toHaveTitle('proteinz')
@@ -384,6 +391,139 @@ test('a click that returns to a visible window comes first, and leaving that win
     await expect(page).toHaveTitle('proteinz v2')
     await expect(activeRow(page)).toHaveAttribute('data-id', id!)
   })
+})
+
+for (const activated of [false, true])
+  test(`leaving the window while a deleted row flies out never costs its Undo, ${activated ? 'with' : 'without'} the new version active`, async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+    await withReleases(baseURL!, async (url, deploy) => {
+      await page.goto(url)
+      await expectReady(page)
+      await restore(page, backup(['p01', 'p02', 'p03']))
+      deploy('valid')
+      if (activated) {
+        const second = await context.newPage()
+        await second.goto(url)
+        await expect(second).toHaveTitle('proteinz v2', { timeout: 10000 })
+        await second.close()
+      } else {
+        await page.evaluate(async () => void (await (await navigator.serviceWorker.ready).update()))
+        await expect.poll(() => tookOver(page)).toBe(true)
+      }
+      await page.evaluate(() =>
+        window.addEventListener(
+          'pointerup',
+          () => setTimeout(() => window.dispatchEvent(new Event('blur'))),
+          {
+            once: true,
+          },
+        ),
+      )
+      const deleted = rows(page).nth(1)
+      const id = await deleted.getAttribute('data-id')
+      await drag(deleted, -200)
+      await expect(button(page, 'Undo')).toBeVisible()
+      // Time for a reload that must not start.
+      await page.waitForTimeout(1000)
+      await expect(page).toHaveTitle('proteinz')
+      await button(page, 'Undo').click()
+      await expect(page.locator(`.row[data-id="${id}"]`)).toBeVisible()
+      await expect(rows(page)).toHaveCount(3)
+      await expect.poll(async () => (await stored(page)).products.length).toBe(3)
+      await settled(page)
+      await comeBack(page)
+      await expect(page).toHaveTitle('proteinz v2')
+      await expect(rows(page)).toHaveCount(3)
+    })
+  })
+
+test('a shared link that arrives while an update loads is not interrupted', async ({ page, baseURL }) => {
+  // The new version takes a second to install.
+  const secondWorker =
+    "addEventListener('install', (e) => e.waitUntil(new Promise((done) => setTimeout(done, 1000))));"
+  await withReleases(
+    baseURL!,
+    async (url, deploy) => {
+      await page.goto(url)
+      await expectReady(page)
+      await saveLabel(page)
+      deploy('valid')
+      // Android brings the app to the front and then opens the link in it.
+      await comeBack(page)
+      await receive(page, new URL(linkTo(another('Shared skyr')), url).href)
+      await expect(offer(page)).toBeVisible()
+      await expect.poll(() => tookOver(page)).toBe(true)
+      // Time for a reload that must not start.
+      await page.waitForTimeout(500)
+      await expect(page).toHaveTitle('proteinz')
+      await button(page, 'Save product').click()
+      await expect(dialog(page)).toHaveCount(0)
+      await comeBack(page)
+      await expect(page).toHaveTitle('proteinz v2')
+      await expect(row(page, 'Shared skyr')).toBeVisible()
+    },
+    { secondWorker },
+  )
+})
+
+test('no copy asks the old version anything while the new one is about to take over', async ({
+  page,
+  baseURL,
+}) => {
+  await withReleases(baseURL!, async (url, deploy) => {
+    await page.goto(url)
+    await expectReady(page)
+    await saveLabel(page)
+    deploy('valid')
+    await page.evaluate(async () => {
+      const registration = await navigator.serviceWorker.ready
+      const old = registration.active
+      const { postMessage } = ServiceWorker.prototype
+      ServiceWorker.prototype.postMessage = function (...args: unknown[]) {
+        // Chromium then puts the new version off by half a minute.
+        if (this === old && registration.waiting) sessionStorage.setItem('asked', 'too late')
+        return Reflect.apply(postMessage, this, args)
+      }
+      registration.addEventListener('updatefound', () => {
+        const next = registration.installing!
+        next.addEventListener('statechange', () => {
+          // A return at the worst moment. It shows the window and then gives it the focus.
+          if (next.state !== 'installed') return
+          document.dispatchEvent(new Event('visibilitychange'))
+          window.dispatchEvent(new Event('focus'))
+        })
+      })
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    await expect(page).toHaveTitle('proteinz v2', { timeout: 10000 })
+    expect(await page.evaluate(() => sessionStorage.getItem('asked'))).toBe(null)
+  })
+})
+
+test('a version that waits to be asked starts on the next return, as after a rollback', async ({
+  page,
+  baseURL,
+}) => {
+  // Releases up to b226287 take over only after this message.
+  const secondWorker = `const takeOver = self.skipWaiting.bind(self)
+    self.skipWaiting = async () => {}
+    addEventListener('message', ({ data }) => { if (data === 'APPLY_UPDATE') void takeOver() });`
+  await withReleases(
+    baseURL!,
+    async (url, deploy) => {
+      await page.goto(url)
+      await expectReady(page)
+      await saveLabel(page)
+      deploy('valid')
+      await comeBack(page)
+      await expect(page).toHaveTitle('proteinz v2', { timeout: 10000 })
+    },
+    { secondWorker },
+  )
 })
 
 test('an older copy never calls itself up to date while the new version misses a file', async ({
@@ -454,12 +594,11 @@ test('the version that an update replaces never deletes files of the new one', a
   context,
   baseURL,
 }) => {
-  // Lists the stored files so slowly that an update can take over meanwhile.
+  // Looks for old files so slowly that an update arrives meanwhile and stores its own beside them.
   const firstWorker = `const { keys } = Cache.prototype
     Cache.prototype.keys = async function (...args) {
-      const stored = await keys.apply(this, args)
-      await new Promise((done) => setTimeout(done, 1000))
-      return stored
+      await new Promise((done) => setTimeout(done, 2000))
+      return keys.apply(this, args)
     };`
   await withReleases(
     baseURL!,
@@ -467,26 +606,19 @@ test('the version that an update replaces never deletes files of the new one', a
       await page.goto(url)
       await expectReady(page)
       await openScan(page)
+      const before = await keptScripts(page)
       deploy('valid')
+      await comeBack(page)
       await page.evaluate(async () => void (await (await navigator.serviceWorker.ready).update()))
-      await expect.poll(() => waitingState(page)).toBe('installed')
-      const kept = await keptScripts(page)
-      // Offline nothing can repair a loss. Nobody sees a hidden page, so its launch leaves the update waiting.
+      // The new version waits for the old one to finish.
+      await expect
+        .poll(() => page.evaluate(async () => (await navigator.serviceWorker.ready).waiting?.state))
+        .toBe('installed')
+      // Online the new version would fetch a lost file again.
       await context.setOffline(true)
-      await page.addInitScript(() =>
-        Object.defineProperty(document, 'hidden', { value: true, writable: true }),
-      )
-      await page.reload()
-      await expectReady(page)
-      expect(await waitingState(page)).toBe('installed')
-      await page.evaluate(async () => {
-        const { waiting } = await navigator.serviceWorker.ready
-        waiting!.postMessage('APPLY_UPDATE')
-      })
-      // Time for a deletion that must not start.
-      await page.waitForTimeout(1500)
-      expect(await waitingState(page)).not.toBe('installed')
-      expect(await keptScripts(page)).toEqual(kept)
+      await expect.poll(() => tookOver(page)).toBe(true)
+      const updated = before.map((script) => script.replace('/static/', '/static/v2-'))
+      expect(await keptScripts(page)).toEqual([...before, ...updated].sort())
     },
     { firstWorker },
   )
@@ -656,7 +788,8 @@ test('a failed update changes nothing, and a valid one waits for open sheets, ti
     expect(await update()).toBe('redundant')
     await expect(page.locator('.till')).toHaveText('€0.99')
     deploy('valid')
-    expect(await update()).toBe('installed')
+    expect(await update()).not.toBe('redundant')
+    await expect.poll(() => tookOver(page)).toBe(true)
     await comeBack(page)
     await expect(page.locator('.till')).toHaveText('€0.99')
     await button(page, 'Close').click()
@@ -676,7 +809,7 @@ test('a failed update changes nothing, and a valid one waits for open sheets, ti
     await comeBack(page)
     // Time for a switch that must not start.
     await page.waitForTimeout(300)
-    expect(await waitingState(page)).toBe('installed')
+    await expect(page).toHaveTitle('proteinz')
     await button(page, 'Stop selecting').click()
     await comeBack(page)
     await expect(page).toHaveTitle('proteinz v2')

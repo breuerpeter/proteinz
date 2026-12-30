@@ -4,14 +4,13 @@ import type { Update } from './offline'
 import { exportStored } from './storage'
 import './offer.css'
 
-const none = 'There is no update yet. proteinz looks again each time you open it.'
 const updates: Record<Update, string> = {
   searching: 'Looking for an update…',
   ready: 'Looking for an update…',
   offline: 'Connect to the internet to get an update.',
   failed: 'Could not get an update. proteinz tries again each time you open it.',
-  none,
-  unsupported: none,
+  none: 'There is no update yet. proteinz looks again each time you open it.',
+  unsupported: 'This browser can’t check for updates. Open proteinz again later to get one.',
 }
 
 type Props = {

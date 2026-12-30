@@ -1,8 +1,32 @@
 import { test, expect, type Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
-import { activeRow, addPack, backup, drag, openLabel, restore, row, rows, typePrice } from './labels'
-import { button, comeBack, dialog, expectFirstRun, expectReady, field, prompts } from './navigation'
+import {
+  activeRow,
+  addPack,
+  backup,
+  drag,
+  failNextWrite,
+  openLabel,
+  openProduct,
+  restore,
+  row,
+  rows,
+  submitCode,
+  typePrice,
+} from './labels'
+import {
+  button,
+  comeBack,
+  dialog,
+  expectFirstRun,
+  expectReady,
+  expectUncovered,
+  field,
+  prompts,
+  wheel,
+} from './navigation'
 import { withReleases } from './releases'
+import { another, linkTo, receive, waiting } from './shared-link'
 
 type Row = { schemaVersion: number; revision: number; data: { products: object[] } }
 const released = (version: number): Row =>
@@ -190,6 +214,30 @@ test('an open list that another copy has moved on says so, and updates on the ne
   )
 })
 
+test('an earlier failed write never holds up the update to newer data', async ({ page, baseURL }) => {
+  await withReleases(
+    baseURL!,
+    async (url, deploy) => {
+      await page.goto(url)
+      await expectReady(page)
+      await record(page, 'collection', released(3))
+      await page.reload()
+      await failNextWrite(page)
+      await drag(row(page, 'Protein bars'), 100)
+      const alert = page.getByRole('alert')
+      await expect(alert).toContainText('Storage full')
+      await record(page, 'collection', newer)
+      await comeBack(page)
+      await expect(alert).toContainText('proteinz was updated in another window')
+      deploy('valid')
+      await comeBack(page)
+      await expect(page).toHaveTitle('proteinz v2', { timeout: 10000 })
+      await expect(rows(page)).toHaveCount(3)
+    },
+    { head: readsNewer },
+  )
+})
+
 test('a reload through a version that cannot open the data keeps the place in the list', async ({
   page,
   baseURL,
@@ -210,9 +258,11 @@ test('a reload through a version that cannot open the data keeps the place in th
         schemaVersion: 4,
         revision: 99,
       })
-      deploy('valid')
       await comeBack(page)
       await page.getByRole('alert').getByRole('button', { name: 'Reload' }).click()
+      await expect(unopened(page)).toBeVisible()
+      deploy('valid')
+      await comeBack(page)
       await expect(page).toHaveTitle('proteinz v2', { timeout: 10000 })
       await expect(rows(page)).toHaveCount(14)
       await expect.poll(() => list.evaluate((list) => list.scrollTop)).toBe(300)
@@ -223,6 +273,60 @@ test('a reload through a version that cannot open the data keeps the place in th
     { head: readsNewer },
   )
 })
+
+for (const reason of ['the shopper starts one', 'storage is blocked'])
+  test(`a temporary list in between leaves the saved place alone, if ${reason}`, async ({
+    page,
+    baseURL,
+  }) => {
+    if (reason === 'storage is blocked')
+      await page.addInitScript(() => {
+        const { open } = IDBFactory.prototype
+        IDBFactory.prototype.open = function (...args) {
+          // Only the launch after the reload in the old version fails.
+          if (sessionStorage.getItem('proteinz.place') && !document.title.endsWith('v2'))
+            throw Error('Blocked')
+          return open.apply(this, args)
+        }
+      })
+    await withReleases(
+      baseURL!,
+      async (url, deploy) => {
+        await page.goto(url)
+        await expectReady(page)
+        const keys = Array.from({ length: 16 }, (_, i) => 'p' + String(i + 1).padStart(2, '0'))
+        const patch = Object.fromEntries(keys.map((key, i) => [key, { category: i < 14 ? 0 : 1 }]))
+        await restore(page, backup(keys, { patch }))
+        await field(page, 'Category').selectOption('0')
+        const list = page.locator('.rank-list')
+        await list.evaluate((list) => list.scrollTo(0, 300))
+        await record(page, 'collection', {
+          ...(await record(page, 'collection'))!,
+          schemaVersion: 4,
+          revision: 99,
+        })
+        await comeBack(page)
+        const reload = page.getByRole('alert').getByRole('button', { name: 'Reload' })
+        if (reason === 'storage is blocked') {
+          await expect(reload).toBeVisible()
+          deploy('valid')
+          await reload.click()
+        } else {
+          await reload.click()
+          await expect(unopened(page)).toBeVisible()
+          await button(page, 'Start an empty list for now').click()
+          await expect(page.getByText(/Your saved products are still on this device/)).toBeVisible()
+          deploy('valid')
+          page.once('dialog', (d) => d.accept())
+          await button(page, 'Try again').click()
+        }
+        await expect(page).toHaveTitle('proteinz v2', { timeout: 10000 })
+        await expect(rows(page)).toHaveCount(14)
+        await expect.poll(() => list.evaluate((list) => list.scrollTop)).toBe(300)
+      },
+      { head: readsNewer },
+    )
+  })
 
 test('a tap while the products open never holds up the update that they need', async ({
   page,
@@ -236,13 +340,6 @@ test('a tap while the products open never holds up the update that they need', a
       await expectReady(page)
       await page.keyboard.press('Shift')
       deploy('valid')
-      await page.evaluate(async () => {
-        const registration = await navigator.serviceWorker.ready
-        await registration.update()
-      })
-      await expect
-        .poll(() => page.evaluate(async () => (await navigator.serviceWorker.ready).waiting?.state))
-        .toBe('installed')
       await record(page, 'collection', newer)
       // Storage stays busy until the test lets go, so the next launch waits for its products.
       await page.evaluate(
@@ -297,6 +394,56 @@ test('the offline sheet says at once that nothing can be saved any more', async 
   await expect(alert.getByRole('button', { name: 'Reload' })).toBeVisible()
   await expect(dialog(page)).not.toContainText('new labels all work')
 })
+
+const sheets: Record<string, (page: Page) => Promise<void>> = {
+  'the scanner during a lookup': async (page) => {
+    await page.route('**/api/off/product', () => {})
+    await submitCode(page, '012345678905')
+    await expect(dialog(page).getByRole('status')).toContainText('Looking up')
+  },
+  'a label with a shared link waiting': async (page) => {
+    await openLabel(page)
+    await dialog(page)
+      .getByLabel(/^Protein/)
+      .fill('21')
+    await receive(page, linkTo(another('Shared skyr')))
+    await expect(waiting(page)).toBeVisible()
+  },
+  'a price': async (page) => {
+    await row(page, 'Protein bars').click()
+    await page.locator('.dock-product').click()
+    await typePrice(page, '99')
+  },
+  'a product without changes': async (page) => {
+    await row(page, 'Skyr Natur').click()
+    await openProduct(page)
+  },
+  'a broken shared link': async (page) => {
+    await receive(page, linkTo(another('Shared skyr')).slice(0, -4))
+    await expect(dialog(page).getByRole('alert')).toContainText('incomplete or damaged')
+  },
+  Settings: async (page) => {
+    await button(page, 'Settings').click()
+    await button(page, 'Reset personal data').scrollIntoViewIfNeeded()
+  },
+}
+for (const [sheet, open] of Object.entries(sheets))
+  test('nothing comes before the message about newer data in ' + sheet, async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 })
+    await page.goto('/')
+    await expectReady(page)
+    await record(page, 'collection', released(3))
+    await page.reload()
+    await expect(rows(page)).toHaveCount(3)
+    await open(page)
+    await record(page, 'collection', newer)
+    await comeBack(page)
+    const messages = dialog(page).locator('[role="alert"], [role="status"], .notice')
+    await expect(messages.first()).toContainText('proteinz was updated in another window')
+    await expect(waiting(page)).toHaveCount(0)
+    await expectUncovered(messages.first().getByRole('button', { name: 'Reload' }))
+    await expectUncovered(button(page, 'Close'))
+  })
 
 test('Enter in a label never reloads onto newer data', async ({ page }) => {
   await page.goto('/')
@@ -356,6 +503,22 @@ test('newer data outranks a conflict with another copy', async ({ page }) => {
   await expect(page.locator('.till')).toHaveText('€0.99')
 })
 
+test('without offline support the screen without products never claims to have looked for an update', async ({
+  page,
+}) => {
+  await page.goto('/')
+  await expectReady(page)
+  await record(page, 'collection', newer)
+  await page.addInitScript(() => {
+    Reflect.deleteProperty(Navigator.prototype, 'serviceWorker')
+  })
+  await page.reload()
+  await expect(unopened(page)).toBeVisible()
+  await expect(page.getByRole('status')).toHaveText(
+    'This browser can’t check for updates. Open proteinz again later to get one.',
+  )
+})
+
 for (const activated of [false, true])
   test(`an unsaved price stays until the shopper reloads, ${activated ? 'with' : 'without'} the new version active`, async ({
     page,
@@ -409,7 +572,10 @@ test('the app stays usable without the saved products and never replaces them', 
   await page.reload()
   await button(page, 'Start an empty list for now').click()
   const warning = page.getByText(/Your saved products are still on this device/)
-  await expect(warning).toBeVisible()
+  await expectUncovered(warning)
+  await expectUncovered(wheel(page))
+  await expectUncovered(button(page, 'Scan a pack'))
+  await expectUncovered(button(page, 'Type it in'))
   await addPack(page, '20', '99')
   await addPack(page, '30', '199')
   await expect(rows(page)).toHaveCount(2)

@@ -480,8 +480,16 @@ dialog[data-view='scan'] {
   height: 100dvh;
   max-height: none;
   border-radius: 0;
-  color: #fff;
-  background: #0a0d18;
+  --paper: #0a0d18;
+  --ink: #fff;
+  --soft: #aab4d4;
+  --line: #2b3558;
+  --wash: #232c4a;
+  --active: #b9c6ff;
+  --danger: #ff9d8c;
+}
+dialog[data-view='scan'] > .notice {
+  margin-top: calc(12px + env(safe-area-inset-top));
 }
 @media (min-width: 570px) {
   dialog[data-view='scan'] {
@@ -490,12 +498,7 @@ dialog[data-view='scan'] {
   }
 }
 .scan {
-  --ink: #fff;
-  --soft: #aab4d4;
-  --line: #2b3558;
-  --wash: #232c4a;
-  --active: #b9c6ff;
-  --danger: #ff9d8c;
+  position: relative;
   height: 100%;
   display: flex;
   flex-direction: column;
