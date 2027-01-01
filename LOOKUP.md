@@ -10,11 +10,18 @@ Scanning and matching saved barcodes stay on the device. Native detection requir
 
 ### Release check
 
-From the dial, tap **Add**. Expect the camera and immediate access to typed barcode, search and manual entry. Switch to **Search products**. Check that the camera stops. Repeat with access denied and verify the alternatives still work. The [acquisition decision](DECISIONS.md#3-give-product-acquisition-one-entrance) explains the camera-first choice.
+Use a fresh browser profile with the device locale set to French (Canada), and watch the network requests.
 
-With the device locale set to French (Canada), type *yaourt* in **Search products**. Expect only local results and no lookup request. Press Search or tap the arrow. Expect one POST to `/api/off/search` with the query and page number, then up to ten results alongside local matches. Check the first language in the request's `Accept-Language` header is `fr`. The ranking search always filters locally.
-
-Select a result, scan a barcode or submit a typed code. A saved or temporary match opens locally. For an unknown code, expect one POST to `/api/off/product` with just the code in its body when online. Check the barcode still matches when the product has a foreign label. The app opens an editable draft with an empty price. For a successful import, check for one linked Open Food Facts and ODbL credit in **Nutrition & sources** and none above the price. Check the original package. A real label can have inconsistent category tags or incomplete data. If Open Food Facts does not know a scanned barcode, expect its digits and **Is this the number on the pack?** before the label form. A typed one opens the form at once. Offline, the form opens immediately for manual entry. Editing a field while a lookup runs cancels that lookup.
+1. Tap **Scan a pack**. Expect the camera at once, with the **Name or barcode** field and **No barcode? Type the label** below it. The [acquisition decision](DECISIONS.md#3-give-product-acquisition-one-entrance) explains the camera-first choice.
+2. Type *yaourt*. Expect the camera to stop and no lookup request. Typing only filters the products on the list.
+3. Press Search or tap the arrow. Expect one POST to `/api/off/search` with the query and page number, and `fr` as the first language in its `Accept-Language` header. Expect up to ten results under **Online** and one linked Open Food Facts and ODbL credit.
+4. Choose a result. Expect one POST to `/api/off/product` with just the code in its body. A complete label opens the keypad without a price. An incomplete one opens the product with the missing fields marked. Compare the label with the package, because a real one can have inconsistent category tags or incomplete data.
+5. Enter a price, then open the product and **More**. Expect the chosen barcode, even if the label is foreign, and one linked credit. Expect none on the keypad or above **More**.
+6. Scan the same pack or submit its barcode. Expect the keypad with the last price and no lookup request.
+7. Scan a barcode that Open Food Facts does not know. Expect its digits and **Is this the number on the pack?** Then **No, scan again** restarts the camera and **Yes** opens the label form with the barcode. Close it and submit the same barcode in the field. Expect the label form without the question.
+8. Submit another new barcode and tap **Cancel** before the answer arrives. Expect the code to stay in the field for a correction, and no product from the late answer.
+9. Go offline and submit a new barcode. Expect the label form at once, with the barcode and no lookup request.
+10. Deny camera access and tap **Scan a pack**. Expect **Camera unavailable**. Check that the field and the label form still work.
 
 ## International labels
 
