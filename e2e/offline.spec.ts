@@ -61,7 +61,7 @@ async function findPack(page: Page) {
 }
 async function saveLabel(page: Page) {
   if (await page.evaluate(() => navigator.onLine)) {
-    await page.route('**/api/off/product', (route) => route.fulfill({ status: 404, json: {} }))
+    await page.route('**/api/off/product', (route) => route.fulfill({ json: { product: null } }))
   }
   await submitCode(page, code)
   await expect(dialog(page)).toHaveAccessibleName('Copy the label')

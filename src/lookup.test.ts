@@ -240,12 +240,16 @@ describe('lookups', () => {
     await expect(lookupOff(code, signal)).rejects.toThrow(/manual/i)
   })
   it('tells an unknown barcode from a lookup that failed', async () => {
-    vi.stubGlobal('fetch', async () => new Response('{}', { status: 404 }))
+    mock({ product: null })
     await expect(lookupOff(code, signal)).rejects.toBeInstanceOf(NotFound)
-    // A server without the lookup route also answers 404, and a broken answer names no product.
+    // A server without the lookup route answers 404, in any format. A broken answer names no product.
     for (const [body, status] of [
       ['{}', 502],
       ['<html>', 404],
+      ['{}', 404],
+      ['{"error":"Not Found"}', 404],
+      ['{"product":null}', 404],
+      ['{}', 200],
       ['{"product":{"product_name":"Skyr"}}', 200],
     ] as const) {
       vi.stubGlobal('fetch', async () => new Response(body, { status }))
@@ -354,16 +358,19 @@ describe('Pages Functions', () => {
   })
   it('calls a barcode unknown only if the provider says so', async () => {
     const answers = [
-      ['{"status":0,"status_verbose":"product not found"}', 404, 404],
-      ['{"status":0}', 200, 404],
-      ['<html>', 404, 502],
-      ['{}', 404, 502],
-      ['{"status":1}', 200, 502],
-      ['<html>', 200, 502],
+      ['{"status":0,"status_verbose":"product not found"}', 404, 200, { product: null }],
+      ['{"status":0}', 200, 200, { product: null }],
+      ['<html>', 404, 502, {}],
+      ['{}', 404, 502, {}],
+      ['{"status":1}', 200, 502, {}],
+      ['{"status":1,"product":null}', 200, 502, {}],
+      ['<html>', 200, 502, {}],
     ] as const
-    for (const [body, upstream, status] of answers) {
+    for (const [body, upstream, status, answer] of answers) {
       vi.stubGlobal('fetch', async () => new Response(body, { status: upstream }))
-      expect((await proxy('product', { code })).status, upstream + body).toBe(status)
+      const response = await proxy('product', { code })
+      expect(response.status, upstream + body).toBe(status)
+      expect(await response.json(), upstream + body).toEqual(answer)
     }
   })
   it('uses Search-a-licious and limits results to identity and ranking fields', async () => {

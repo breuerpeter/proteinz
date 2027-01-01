@@ -57,13 +57,11 @@ async function post(
       cooldown[operation] = Date.now() + (ms > 0 ? ms : 60_000)
       waiting()
     }
-    const data: unknown = await response?.json().catch(() => null)
+    const data: unknown = response?.ok ? await response.json().catch(() => null) : null
     signal.throwIfAborted()
     if (controller.signal.aborted || response?.status === 504)
       throw new Error('Lookup timed out. Enter the label manually.')
-    // A server without the lookup route answers 404 as well, but not in JSON.
-    if (data && response?.status === 404) throw new NotFound('No match. Enter the label manually.')
-    if (!data || !response?.ok) throw new Error(unavailable)
+    if (!data) throw new Error(unavailable)
     return object(data)
   } finally {
     clearTimeout(timer)
@@ -217,6 +215,7 @@ export async function lookupOff(code: string, signal: AbortSignal) {
   if (!validGTIN(code)) throw new Error('Check the barcode digits.')
   const { languages } = browserLocale()
   const data = await post('product', { code }, signal, languages)
+  if (data.product === null) throw new NotFound('No match. Enter the label manually.')
   const row = object(data.product)
   const { code: result, name, brand } = identify(row, languages).hit
   if (canonical(result) !== canonical(code)) throw new Error('No matching barcode. Enter the label manually.')

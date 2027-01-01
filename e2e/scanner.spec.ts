@@ -114,7 +114,7 @@ const provider = (page: Page, known: Record<string, string> = {}) => {
     .route('**/api/off/product', (route) => {
       const { code } = route.request().postDataJSON() as { code: string }
       asked.push(code)
-      if (!known[code]) return route.fulfill({ status: 404, json: {} })
+      if (!known[code]) return route.fulfill({ json: { product: null } })
       const nutriments = { proteins_100g: 11, 'energy-kcal_100g': 63 }
       const product = { code, product_name: known[code], quantity: '450 g', nutriments }
       return route.fulfill({ json: { product: { ...product, nutrition_data_per: '100g' } } })
@@ -160,6 +160,7 @@ test('a confirmed scan that is not found keeps its barcode with the typed label'
   // From now on the barcode is known, so the same scan asks only for the price.
   await button(page, 'Scan a pack').click()
   await expect(dialog(page)).toHaveAccessibleName('Pack 1')
+  await expect(page.locator('.till')).toHaveText('€1.50')
   expect(asked).toEqual(['034000470693'])
 })
 
@@ -199,6 +200,7 @@ test('leaving the check keeps no product and no barcode', async ({ page }) => {
 for (const [failure, answer] of Object.entries({
   'an error': { status: 502, json: {} },
   'no lookup route': { status: 404, contentType: 'text/html', body: '<!doctype html>' },
+  'no lookup route, told in JSON': { status: 404, json: { error: 'Not Found' } },
   'a product without a code': { json: { product: { product_name: 'Skyr' } } },
 })) {
   test(
@@ -215,7 +217,7 @@ for (const [failure, answer] of Object.entries({
 }
 
 test('without permission a typed barcode still works, and its check digit is verified', async ({ page }) => {
-  await page.route('**/api/off/product', (route) => route.fulfill({ status: 404, json: {} }))
+  await provider(page)
   await page.addInitScript(() => {
     navigator.mediaDevices.getUserMedia = async () => {
       throw new DOMException('Denied', 'NotAllowedError')
